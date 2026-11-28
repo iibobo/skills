@@ -59,7 +59,24 @@ def source_hash(source):
     return hashlib.sha256(source.encode('utf-8')).hexdigest()
 
 
-def init_source_map(source, output):
+def import_symbols(path):
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if not isinstance(data, dict):
+        raise ValueError('Expected a Java symbol map.')
+    entries = data.get('symbols', {}) if isinstance(data.get('diagrams'), list) else data
+    symbols = {}
+    try:
+        for key, entry in entries.items():
+            methods = {label: {field: method[field] for field in ('className', 'methodName', 'parameterTypes')
+                               if field in method} for label, method in entry.get('methods', {}).items()}
+            symbols[key] = {'className': entry['className'], 'methods': methods}
+        validate_mapping([], {'symbols': symbols}, False)
+    except (KeyError, AttributeError, TypeError) as error:
+        raise ValueError('Expected symbolic Java class and method declarations.') from error
+    return symbols
+
+
+def init_source_map(source, output, symbols_from=None):
     source, output = Path(source), Path(output)
     if output.resolve().is_relative_to(SKILL_ROOT):
         raise ValueError('Write the source map outside the skill directory.')
@@ -72,7 +89,8 @@ def init_source_map(source, output):
             'messages': [{'from': sender, 'to': receiver, 'label': label, 'links': []}
                          for sender, receiver, label in messages],
         })
-    content = json.dumps({'symbols': {}, 'diagrams': scenes}, ensure_ascii=False, indent=2) + '\n'
+    symbols = import_symbols(symbols_from) if symbols_from is not None else {}
+    content = json.dumps({'symbols': symbols, 'diagrams': scenes}, ensure_ascii=False, indent=2) + '\n'
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open('x', encoding='utf-8') as target:
         target.write(content)
@@ -229,13 +247,16 @@ def main():
                       help='Write an unfilled source map to a new JSON file and exit.')
     parser.add_argument('--require-source-links', action='store_true')
     parser.add_argument('--overwrite', action='store_true')
+    parser.add_argument('--symbols-from', type=Path, help='Reuse Java symbols when initializing a new map.')
     args = parser.parse_args()
+    if args.symbols_from and not args.init_source_map:
+        parser.error('--symbols-from requires --init-source-map')
     try:
         source = args.source.resolve()
         if args.init_source_map is not None:
             if args.output is not None or args.title is not None or args.require_source_links or args.overwrite:
                 parser.error('--init-source-map cannot be used with HTML generation options.')
-            count = init_source_map(source, args.init_source_map)
+            count = init_source_map(source, args.init_source_map, args.symbols_from)
             print(f'Created {args.init_source_map.resolve()} ({count} diagrams). Fill in source links or exclusion reasons.')
             return
         output_root = source.parent.parent if source.parent.name == 'sequence-diagrams' else source.parent

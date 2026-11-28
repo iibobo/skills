@@ -5,6 +5,7 @@
 .viewport[data-pannable] .canvas{cursor:grab}
 .viewport.is-panning,.viewport.is-panning .canvas{cursor:grabbing;user-select:none}
 .canvas>svg{display:block;max-width:none!important;height:100%;width:100%}#status{color:var(--muted);padding:22px;text-align:center;line-height:1.8}
+#flowchart-check{overflow:auto;white-space:pre-wrap;margin:0;padding:16px;font:14px/1.6 monospace}
 .viewport:fullscreen,.viewport.is-fullscreen{width:100vw;height:100dvh;min-height:0;max-height:none;border:0;border-radius:0;background:white;padding-top:80px}.viewport.is-fullscreen{position:fixed;inset:0;z-index:1000}.fullscreen-zoom{display:none;position:fixed;right:20px;bottom:20px;z-index:1100;max-width:calc(100vw - 24px);align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;padding:6px;background:white;border:1px solid var(--line);border-radius:8px;box-shadow:0 3px 16px #29273520}.fullscreen-zoom button{height:28px;padding:5px 8px;font-size:12px;line-height:1.3;white-space:nowrap}.viewport:fullscreen .fullscreen-zoom,.viewport.is-fullscreen .fullscreen-zoom{display:flex}.viewport:fullscreen .diagram-navigation,.viewport.is-fullscreen .diagram-navigation{position:fixed;top:16px;left:20px;right:20px;z-index:1100;padding:6px;gap:5px;margin:0;border:1px solid var(--line);border-radius:8px;background:white;box-shadow:0 3px 16px #29273520}
 @media(max-width:640px){header{padding:10px 16px}h1{font-size:19px}main{padding:6px 10px 8px}.toolbar{padding:4px 10px}.viewport{padding:12px}.fullscreen-zoom{right:12px;bottom:12px}.viewport:fullscreen .diagram-navigation,.viewport.is-fullscreen .diagram-navigation{top:12px;left:12px;right:12px}}
 
@@ -99,6 +100,7 @@ const navigationHome = document.createComment('流程图导航原始位置');
 navigation.before(navigationHome);
 
 const renderCache = new Map();
+const checkMode = new URLSearchParams(location.search).has('check');
 let selected = 0;
 let revision = 0;
 let zoom = 1;
@@ -199,7 +201,7 @@ async function select(index) {
     if (!width || !height) throw new Error('图表尺寸无效');
     naturalWidth = width;
     naturalHeight = height;
-    if (cached === undefined) renderCache.set(index, canvas.innerHTML);
+    if (cached === undefined && !checkMode) renderCache.set(index, canvas.innerHTML);
     status.hidden = true;
     if (fitMode) fit();
     else setZoom(zoom);
@@ -214,6 +216,40 @@ async function select(index) {
 
 function adjacentIndex(direction) {
   return (selected + direction + diagrams.length) % diagrams.length;
+}
+
+async function showCheckReport() {
+  document.querySelector('main').inert = true;
+  const rows = [];
+  const keys = Object.keys(sourceMap);
+  let rendered = 0;
+  if (typeof mermaid === 'undefined') {
+    rows.push(status.textContent);
+  } else {
+    for (const [index, diagram] of diagrams.entries()) {
+      await select(index);
+      const label = (index + 1) + '. ' + diagram.title;
+      if (!status.hidden) {
+        rows.push(label + ' | ' + status.textContent);
+        continue;
+      }
+      rendered++;
+      const prefix = (index + 1) + ':';
+      const marked = new Set(Array.from(canvas.querySelectorAll('[data-source-symbol]'), node => node.dataset.sourceSymbol));
+      const missing = keys.filter(key => key.startsWith(prefix) && !marked.has(key));
+      const details = [Math.ceil(naturalWidth) + '×' + Math.ceil(naturalHeight),
+        '适应 ' + Math.round(zoom * 100) + '%', '已映射节点 ' + marked.size];
+      if (zoom < .6) details.push('复核可读性');
+      if (missing.length) details.push('未找到节点 ' + missing.map(key => key.slice(prefix.length)).join(', '));
+      rows.push(label + ' | ' + details.join(' | '));
+    }
+  }
+  const report = document.createElement('pre');
+  report.id = 'flowchart-check';
+  report.textContent = ['已渲染 ' + rendered + '/' + diagrams.length + ' 张流程图', ...rows].join('\n');
+  document.querySelector('header').hidden = true;
+  document.querySelector('main').hidden = true;
+  document.body.append(report);
 }
 
 diagrams.forEach((diagram, index) => {
@@ -247,7 +283,7 @@ navigation.setAttribute('aria-description', '左右滑动浏览标签，点击�
 document.getElementById('previous-diagram').onclick = () => select(adjacentIndex(-1));
 document.getElementById('next-diagram').onclick = () => select(adjacentIndex(1));
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+  if (checkMode || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || tabs.contains(event.target)
       || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -447,6 +483,7 @@ if (typeof mermaid === 'undefined') {
     },
     flowchart: { useMaxWidth: false, htmlLabels: false, curve: 'linear', wrappingWidth: 210 },
   });
-  select(0);
+  if (!checkMode) select(0);
 }
+if (checkMode) showCheckReport();
 </script></body></html>

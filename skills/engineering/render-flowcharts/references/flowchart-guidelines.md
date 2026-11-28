@@ -68,7 +68,7 @@ flowchart TB
     Check{"订单有效？"} --> Done(["完成"])
 ```
 
-按源码中实际分支、写入或声明的位置填写行号。图示涉及依赖时核对同版本源码。验证 IDEA 时用 Diagram Source Navigator 重新打开本次 HTML，点击节点或按 Tab 和 Enter，核对文件与光标行。重复节点 ID 按图号区分，同名类按模块确认。分别记录 DOM 入口和实际打开结果。
+直接从原文件取行号，例如 `rg -n --with-filename 'writeAttachment' src/`。批量生成图源时，把映射作为对象维护，用 `"%% source-map: " + json.dumps(entries, ensure_ascii=False)` 输出整行。图示涉及依赖时核对同版本源码。验证 IDEA 时用 Diagram Source Navigator 打开本次 HTML，核对文件与光标行。重复节点 ID 按图号区分。
 
 ## 查看器维护
 
@@ -76,7 +76,7 @@ flowchart TB
 
 ## 验收清单
 
-1. 逐图确认 `#status` 已隐藏、`#canvas svg` 存在且有尺寸，并用 `[data-source-symbol]` 核对预期节点。可运行浏览器脚本时，按图序等待 `await select(i)`，批量返回失败项。
+1. 在生成页面的 URL 后加 `?check`。查看器用内置 Mermaid 逐图渲染，汇总失败、尺寸、适应比例及映射中找不到的节点。适应比例低于 60% 时提示复核可读性，结合目标屏幕判断是否拆图。映射完整性另按源代码核对关键节点。
 2. 从入口走读各出口和回边。只对复杂、改版或疑似拥挤的图截图核对端点、回线、标签和分支对齐。需要改图时修改 Markdown 后重生成。
 3. 核对图源、资源相对路径和独立 SVG。导出抽查文字、箭头、跳线和样式。实际跳转按[源码跳转](#源码跳转)核对。
 

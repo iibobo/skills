@@ -5,10 +5,35 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('render_diagrams', Path(__file__).with_name('render_diagrams.py'))
 renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
+
+audit_spec = importlib.util.spec_from_file_location('audit_source_map', Path(__file__).with_name('audit_source_map.py'))
+auditor = importlib.util.module_from_spec(audit_spec)
+audit_spec.loader.exec_module(auditor)
+
+
+class JvmAuditTest(unittest.TestCase):
+    def test_shared_declarations_are_read_once_without_losing_per_map_results(self):
+        class_map = {'Worker': {'className': 'example.Worker', 'methods': {
+            'send': {'methodName': 'send', 'parameterTypes': ['int']}}}}
+        sequence_map = {'diagrams': [], 'symbols': {'Worker': {'className': 'example.Worker', 'methods': {
+            'send': {'methodName': 'send', 'parameterTypes': ['long']}}}}}
+        declarations = 'public class example.Worker {\n  public void send(int);\n    descriptor: (I)V\n}'
+        with patch.object(auditor.subprocess, 'run') as javap:
+            javap.return_value.stdout = declarations
+            report = auditor.audit_maps([('class.json', class_map), ('sequence.json', sequence_map)], 'libs', 'javap')
+            javap.assert_called_once_with(['javap', '-s', '-p', '-classpath', 'libs', 'example.Worker'],
+                                          text=True, capture_output=True, timeout=120)
+        self.assertEqual(report['total'], 4)
+        self.assertEqual(report['verified'], 3)
+        self.assertEqual([(row['sourceMap'], row['status']) for row in report['results']], [
+            ('class.json', 'verified'), ('class.json', 'verified'),
+            ('sequence.json', 'verified'), ('sequence.json', 'missing'),
+        ])
 
 
 class SourceLinksTest(unittest.TestCase):

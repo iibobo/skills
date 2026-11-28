@@ -5,9 +5,9 @@ description: 绘制或修改 Mermaid 流程图，说明步骤、判断、循环�
 
 # 流程图
 
-1. **取证。** 确定入口、结果、判断、异常和回边。按项目约定定位。无索引时用 `rg -n` 查声明，再定点读分支或写入代码，记录类名和行号。概念图标明假设。
-2. **先定分图和方向。** 主链跨多个处理阶段，或多级判断与回边集中时，在起稿前拆成「总览 + 子流程」，标明展开点。主链短且分支少可直接画。纵向主链用 `TB`，短而宽的链路用 `LR`。批量作图时先渲染最复杂的一张确认尺寸、标签和回线，版式样张可暂不配映射。[规划布局](references/flowchart-guidelines.md#规划布局)
-3. **绘制并生成。** 用标题分隔带方向的 `flowchart` 或 `graph` 代码块，判断出口写明条件，循环写明出口。参考[基础模板](assets/example.md)与[符号表](references/flowchart-guidelines.md#符号与标签)。自动布局的关键走线仍有问题时再用[手动对齐](references/flowchart-guidelines.md#手动对齐)。若只要 Mermaid 或 Markdown，提交所需内容即可。
+1. **圈定范围。** 默认讲清用户点名的业务入口到结果，只展开影响结果的分支。多图种共用已有图源及同版本取证。按项目约定定位代码，无索引时用 `rg -n` 直接查原文件，记录文件、行号和声明类。
+2. **先试一张。** 默认 `TB`。只有短链且横向空间充足时选 `LR`。长链、密集判断和回边按业务阶段拆成总览与子流程。先用最复杂的一张在目标画布试排，确认适应比例和文字可读再批量绘制。样张可暂省映射。[规划布局](references/flowchart-guidelines.md#规划布局)
+3. **写图源。** 直接编辑 Markdown 中的图块。入口用 `S(["开始"])`，输入用 `I[/"接收数据"/]`，判断用 `D{"有效？"}`。给判断出口和回边写明条件。需要更多形状时看[基础模板](assets/example.md)，关键走线仍有问题时再用[手动对齐](references/flowchart-guidelines.md#手动对齐)。只要 Mermaid 或 Markdown 时，交付图源即可。
 
    真实代码的 HTML 默认为入口、关键判断、写入、异常和子流程添加[节点映射](references/flowchart-guidelines.md#源码跳转)。
 
@@ -16,6 +16,6 @@ description: 绘制或修改 Mermaid 流程图，说明步骤、判断、循环�
    ```
 
    `<skill-directory>` 是当前技能目录。该开关要求每张图至少有一条映射。仅含概念图、用户要求纯图，或代码图与概念图混排时可省略。混排时逐张核对代码图覆盖。输出路径用 `--output` 指定。更新时用 `--overwrite` 替换生成资源。
-4. **验收并交付。** 逐图用 DOM 检查 SVG、错误状态和预期节点入口。只给布局复杂、改版或疑似拥挤的图截图。按[验收清单](references/flowchart-guidelines.md#验收清单)检查方向、端点、回线和标签。交付顶层 HTML 和整个 `flowcharts/` 模块（含 Markdown 与资源）。单独报告 IDEA 实际打开的结果。
+4. **验收并交付。** 在目标窗口打开生成的 `topic.html?check`，读取所有图的渲染错误、尺寸、适应比例和缺失映射节点。按图号修对应的 Markdown，再抽看布局存疑的图。[验收清单](references/flowchart-guidelines.md#验收清单)。交付顶层 HTML 和 `flowcharts/` 模块，IDEA 打开结果按实测报告。
 
 将手写文件放在 `<topic>.assets/` 之外。生成需要 Python 3.9+。查看需要现代浏览器。

@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -36,6 +38,53 @@ class FlowchartRendererTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'No fenced'):
             renderer.generate(self.source, self.output)
         self.assertFalse(self.output.exists())
+
+    def test_cli_reports_all_bad_charts_at_original_markdown_lines_before_writing(self):
+        markdown = '''# Guide
+```mermaid
+sequenceDiagram
+ A->>B: call
+```
+
+## Export
+```mermaid
+flowchart TB
+  % source-map: {}
+  Input([/"Receive"/]) --> Store
+```
+## Deliver
+```mermaid
+graph LR
+  %% source-map: "Send":{"className":"demo.Worker","line":1}
+  A --> Send([/"Send"/])
+```
+'''
+        self.source.write_text(markdown, encoding='utf-8')
+        process = subprocess.run(
+            [sys.executable, str(SPEC.origin), str(self.source), '--output', str(self.output)],
+            capture_output=True, text=True, encoding='utf-8',
+        )
+        self.assertNotEqual(process.returncode, 0)
+        for expected in ('(Export), line 10: use %% source-map:', '(Export), line 11: mixed node shapes',
+                         '(Deliver), line 16: invalid JSON', '(Deliver), line 17: mixed node shapes'):
+            self.assertIn(expected, process.stderr)
+        self.assertFalse(self.output.parent.exists())
+
+    def test_preflight_preserves_valid_shapes_comments_and_multiline_labels(self):
+        markdown = '''# Guide
+```mermaid
+flowchart LR
+  %% Example typo: Input([/"Receive"/])
+  %% source-map: {"Input":{"className":"demo.Worker","line":1}}
+  Input[/"Receive"/] --> End(["Done"])
+  Details["`Template example:
+  % source-map: {}
+`"]
+```
+'''
+        self.source.write_text(markdown, encoding='utf-8')
+        self.assertEqual(renderer.generate(self.source, self.output, require_source_links=True), 1)
+        self.assertEqual((self.output.parent / 'flowcharts/flows.assets/source.md').read_text(), markdown)
 
     def test_graph_alias_and_all_directions_preserve_source(self):
         for kind in ('flowchart', 'graph'):

@@ -49,7 +49,7 @@ const actors = [
 ];
 const messages = [
     text(['start()-']), text(['retry()']), text(['extraordi-']),
-    text(['nary work']), text(['finish()']),
+    text(['nary ', 'work; ', 'claimBatch(environment,']), text(['month)']), text(['finish()']),
 ];
 const mapping = {
     participants: {
@@ -58,13 +58,20 @@ const mapping = {
     },
     messages: [
         {label: 'start()-<br/>retry()', links: [{text: 'retry', symbol: 'B', method: 'retry'}]},
-        {label: 'extraordinary work'},
+        {label: 'extraordinary work; claimBatch(environment, month)', links: [
+            {text: 'claimBatch(environment, month)', symbol: 'A', method: 'claim'},
+            {text: 'extraordinary work', symbol: 'B', method: 'long'},
+        ]},
         {label: 'nowrap: finish()', links: [{text: 'finish', symbol: 'A', method: 'finish'}]},
     ],
 };
 const symbols = {
-    A: {className: 'example.First', methods: {finish: {methodName: 'finish', parameterTypes: []}}},
-    B: {className: 'example.Second', methods: {retry: {methodName: 'retry', parameterTypes: []}}},
+    A: {className: 'example.First', methods: {
+        finish: {methodName: 'finish', parameterTypes: []}, claim: {methodName: 'claimBatch', parameterTypes: []},
+    }},
+    B: {className: 'example.Second', methods: {
+        retry: {methodName: 'retry', parameterTypes: []}, long: {methodName: 'long', parameterTypes: []},
+    }},
 };
 const svg = {
     dataset: {},
@@ -72,13 +79,20 @@ const svg = {
 };
 const document = {
     getElementById: id => ({textContent: JSON.stringify(id === 'source-map' ? symbols : [mapping])}),
-    createElementNS: () => ({dataset: {}, classList: {add() {}}, setAttribute() {}, append() {}, addEventListener() {}}),
+    createElementNS: () => ({
+        dataset: {}, classList: {add() {}}, attributes: {},
+        setAttribute(key, value) { this.attributes[key] = value; },
+        append(title, text) { this.text = text; }, addEventListener() {},
+    }),
     createTextNode: value => value,
     createTreeWalker: element => {
         const nodes = element.parts.map(textContent => ({
             textContent,
             parentElement: {closest: () => null},
-            replaceWith: (before, link) => links.push(link.dataset),
+            replaceWith(...pieces) {
+                assert.equal(pieces.map(piece => typeof piece === 'string' ? piece : piece.text).join(''), textContent);
+                links.push(...pieces.filter(piece => typeof piece !== 'string'));
+            },
         }));
         return {nextNode() { this.currentNode = nodes.shift(); return this.currentNode; }};
     },
@@ -88,9 +102,13 @@ runInNewContext(readFileSync(process.argv[1], 'utf8'), context);
 context.linkSequenceSources(svg, 0);
 
 assert.equal(svg.dataset.sourceLinkError, undefined);
-assert.deepEqual(links.map(link => [link.sourceSymbol, link.sourceMethod]), [
-    ['A', undefined], ['B', undefined], ['A', undefined], ['B', undefined],
-    ['B', 'retry'], ['A', 'finish'],
+assert.deepEqual(links.filter(link => !link.dataset.sourceMethod).map(link => link.dataset.sourceSymbol), ['A', 'B', 'A', 'B']);
+assert.deepEqual(links.filter(link => link.dataset.sourceMethod).map(link =>
+    [link.text, link.dataset.sourceSymbol, link.dataset.sourceMethod, link.attributes.tabindex]), [
+    ['retry', 'B', 'retry', '0'],
+    ['extraordi', 'B', 'long', '0'], ['nary', 'B', 'long', '-1'], ['work', 'B', 'long', '-1'],
+    ['claimBatch(environment,', 'A', 'claim', '0'], ['month)', 'A', 'claim', '-1'],
+    ['finish', 'A', 'finish', '0'],
 ]);
 '''
         source = pathlib.Path(__file__).resolve().parents[1] / 'assets/sequence-source-links.js'

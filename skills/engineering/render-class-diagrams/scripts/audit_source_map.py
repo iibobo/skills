@@ -43,46 +43,62 @@ def declarations(text):
 
 
 def audit(mapping, classpath, javap):
+    return audit_maps([(None, mapping)], classpath, javap)
+
+
+def audit_maps(mappings, classpath, javap):
     targets = []
-    for name, entry in mapping.items():
-        targets.append((name, entry, False))
-        for label, value in entry.get('methods', {}).items():
-            targets.append((name + '.' + label, {'className': entry['className'], **value}, True))
-    names = sorted({target['className'] for _, target, _ in targets})
+    for source, mapping in mappings:
+        if not isinstance(mapping, dict):
+            raise ValueError(f'{source or "Source map"}: expected a JSON object.')
+        if isinstance(mapping.get('diagrams'), list):
+            mapping = mapping.get('symbols', {})
+        if not isinstance(mapping, dict):
+            raise ValueError(f'{source or "Source map"}: expected a symbols object.')
+        for name, entry in mapping.items():
+            targets.append((source, name, entry, False))
+            for label, value in entry.get('methods', {}).items():
+                targets.append((source, name + '.' + label, {'className': entry['className'], **value}, True))
+    names = sorted({target['className'] for _, _, target, _ in targets})
     # javap accepts binary names for nested classes. Discover them incrementally by replacing
     # rightmost type separators; package separators remain untouched until a real class is found.
-    pending, output = list(names), ''
+    pending = names
+    classes, methods = set(), set()
     for _ in range(8):
         if not pending:
             break
         command = [javap, '-s', '-p'] + (['-classpath', classpath] if classpath else []) + pending
         run = subprocess.run(command, text=True, capture_output=True, timeout=120)
-        output += '\n' + run.stdout
-        found, _ = declarations(output)
+        found, signatures = declarations(run.stdout)
+        classes.update(found)
+        methods.update(signatures)
         next_names = []
         for binary in pending:
-            if binary.replace('$', '.') in found:
+            if binary.replace('$', '.') in classes:
                 continue
             if '.' in binary:
                 prefix, leaf = binary.rsplit('.', 1)
                 next_names.append(prefix + '$' + leaf)
         pending = next_names
-    classes, methods = declarations(output)
     result = []
-    for label, target, is_method in targets:
+    for source, label, target, is_method in targets:
         normalized = {**target, 'className': target['className'].replace('$', '.')}
         valid = normalized['className'] in classes
         if is_method:
             valid = valid and (normalized['className'], normalized['methodName'],
                 tuple(value.replace('$', '.').replace('...', '[]') for value in normalized['parameterTypes'])) in methods
-        result.append({'label': label, 'target': normalized, 'status': 'verified' if valid else 'missing'})
+        row = {'label': label, 'target': normalized, 'status': 'verified' if valid else 'missing'}
+        if source is not None:
+            row['sourceMap'] = source
+        result.append(row)
     return {'verification': 'JVM declarations only; does not establish IDEA indexing or actual navigation',
             'total': len(result), 'verified': sum(row['status'] == 'verified' for row in result), 'results': result}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source_map', type=Path)
+    parser.add_argument('source_maps', type=Path, nargs='+',
+                        help='Class or sequence map JSON files for the same JVM classpath')
     parser.add_argument('--classpath-file', type=Path, help='UTF-8 file containing the platform-separated dependency classpath')
     parser.add_argument('--javap', default=shutil.which('javap'), help='Path to a compatible JDK javap executable')
     parser.add_argument('--report', type=Path, required=True)
@@ -90,8 +106,10 @@ def main():
     if not args.javap:
         parser.error('javap is unavailable; supply --javap')
     try:
-        report = audit(json.loads(args.source_map.read_text(encoding='utf-8')),
-                       args.classpath_file.read_text(encoding='utf-8').strip() if args.classpath_file else '', args.javap)
+        mappings = [(str(path) if len(args.source_maps) > 1 else None, json.loads(path.read_text(encoding='utf-8')))
+                    for path in args.source_maps]
+        classpath = args.classpath_file.read_text(encoding='utf-8').strip() if args.classpath_file else ''
+        report = audit_maps(mappings, classpath, args.javap)
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     except (KeyError, ValueError, OSError, subprocess.TimeoutExpired) as error:

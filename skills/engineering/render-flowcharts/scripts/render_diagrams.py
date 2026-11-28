@@ -14,48 +14,97 @@ ASSETS = SKILL_ROOT / 'assets'
 RUNTIME_FILES = ('mermaid-12.3.0.min.js', 'mermaid-LICENSE', 'diagram-navigation.js', 'flowchart-edges.js')
 
 
-def extract_diagrams(markdown):
-    diagrams = []
+# Skip quoted labels (including multiline Markdown strings) and Mermaid comments.
+# Only flag the known invalid combination of stadium and parallelogram delimiters.
+FLOW_TOKENS = re.compile(
+    r'^[ \t]*(?P<prefix>%{1,2})[ \t]+source-map:[ \t]*(?P<mapping>[^\n]*)'
+    r'|%%[^\n]*|"[^"]*"'
+    r'|(?<![\w-])(?P<node>[\w-]+)\(\[/"[^"\n]*"/\]\)',
+    re.M,
+)
+
+
+def read_flowcharts(markdown):
+    diagrams, first_lines = [], []
+    heading = None
+    position, line = 0, 1
     for match in re.finditer(r'^```mermaid[^\S\n]*\n(.*?)\n```[ \t]*$', markdown, re.M | re.S):
         if not re.match(r'\s*(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b', match[1]):
             continue
-        headings = re.findall(r'^#{1,6}[ \t]+(.+?)\s*$', markdown[:match.start()], re.M)
-        diagrams.append({'title': headings[-1] if headings else f'流程图 {len(diagrams) + 1}',
-                         'source': match[1]})
+        headings = re.findall(r'^#{1,6}[ \t]+(.+?)\s*$', markdown[position:match.start()], re.M)
+        if headings:
+            heading = headings[-1]
+        line += markdown.count('\n', position, match.start(1))
+        position = match.start(1)
+        first_lines.append(line)
+        diagrams.append({'title': heading or f'流程图 {len(diagrams) + 1}', 'source': match[1]})
     if not diagrams:
         raise ValueError('No fenced Mermaid flowchart/graph blocks with a direction found.')
+    return diagrams, first_lines
+
+
+def extract_diagrams(markdown):
+    diagrams, _ = read_flowcharts(markdown)
     return diagrams
 
 
-def extract_source_map(diagrams, require_source_links=False):
-    source_map = {}
+def source_target_error(node_id, target):
+    if not node_id or not isinstance(target, dict) or set(target) != {'className', 'line'}:
+        return f'{node_id!r} needs className and line'
+    class_name, line = target['className'], target['line']
+    if (not isinstance(class_name, str) or len(class_name) > 500
+            or not all(part.replace('$', '_').isidentifier() for part in class_name.split('.'))):
+        return f'invalid className for {node_id!r}'
+    if type(line) is not int or not 1 <= line <= 2147483647:
+        return f'line for {node_id!r} must be a positive 32-bit integer'
+    return None
+
+
+def extract_source_map(diagrams, require_source_links=False, first_lines=None):
+    source_map, errors = {}, []
     for index, diagram in enumerate(diagrams, start=1):
-        directives = re.findall(r'^[ \t]*%%[ \t]+source-map:[ \t]*(.*)$', diagram['source'], re.M)
-        context = f"source-map in diagram {index} ({diagram['title']})"
-        if not directives:
-            if require_source_links:
-                raise ValueError(f'{context}: add a source-map directive for code flowcharts')
-            continue
-        if len(directives) != 1:
-            raise ValueError(f'{context}: expected one directive per diagram')
-        try:
-            entries = json.loads(directives[0])
-        except ValueError as error:
-            raise ValueError(f'{context}: {error}') from error
-        if not isinstance(entries, dict):
-            raise ValueError(f'{context}: expected an object keyed by Mermaid node ID')
-        if require_source_links and not entries:
-            raise ValueError(f'{context}: provide at least one source link')
-        for node_id, target in entries.items():
-            if not node_id or not isinstance(target, dict) or set(target) != {'className', 'line'}:
-                raise ValueError(f'{context}: {node_id!r} needs className and line')
-            class_name, line = target['className'], target['line']
-            if (not isinstance(class_name, str) or len(class_name) > 500
-                    or not all(part.replace('$', '_').isidentifier() for part in class_name.split('.'))):
-                raise ValueError(f'{context}: invalid className for {node_id!r}')
-            if type(line) is not int or not 1 <= line <= 2147483647:
-                raise ValueError(f'{context}: line for {node_id!r} must be a positive 32-bit integer')
-            source_map[f'{index}:{node_id}'] = target
+        source = diagram['source']
+        location = f"diagram {index} ({diagram['title']})"
+        first_line = first_lines[index - 1] if first_lines is not None else 1
+        line, position = first_line, 0
+        has_directive = False
+        for token in FLOW_TOKENS.finditer(source):
+            if token['prefix'] is None and token['node'] is None:
+                continue
+            line += source.count('\n', position, token.start())
+            position = token.start()
+            if token['node'] is not None:
+                node = token['node']
+                errors.append(f'{location}, line {line}: mixed node shapes. Use {node}[/"label"/] '
+                              f'for input/output or {node}(["label"]) for a terminator')
+                continue
+            context = f'source-map in {location}, line {line}'
+            if has_directive:
+                errors.append(f'{context}: expected one directive per diagram')
+            has_directive = True
+            if token['prefix'] == '%':
+                errors.append(f'{context}: use %% source-map: with two percent signs')
+                continue
+            try:
+                entries = json.loads(token['mapping'])
+            except json.JSONDecodeError as error:
+                errors.append(f'{context}: invalid JSON at payload column {error.colno}: {error.msg}')
+                continue
+            if not isinstance(entries, dict):
+                errors.append(f'{context}: expected an object keyed by Mermaid node ID')
+                continue
+            if require_source_links and not entries:
+                errors.append(f'{context}: provide at least one source link')
+            for node_id, target in entries.items():
+                issue = source_target_error(node_id, target)
+                if issue:
+                    errors.append(f'{context}: {issue}')
+                else:
+                    source_map[f'{index}:{node_id}'] = target
+        if require_source_links and not has_directive:
+            errors.append(f'source-map in {location}, line {first_line}: add a source-map directive for code flowcharts')
+    if errors:
+        raise ValueError('\n'.join(errors))
     return source_map
 
 
@@ -107,8 +156,8 @@ def generate(source, output, title=None, overwrite=False, require_source_links=F
         if not (ASSETS / name).is_file():
             raise ValueError(f'Skill package is incomplete: missing assets/{name}')
     markdown = source.read_text(encoding='utf-8')
-    diagrams = extract_diagrams(markdown)
-    source_map = extract_source_map(diagrams, require_source_links)
+    diagrams, first_lines = read_flowcharts(markdown)
+    source_map = extract_source_map(diagrams, require_source_links, first_lines)
     heading = re.search(r'^#[ \t]+(.+?)\s*$', markdown, re.M)
     title = title or (heading[1] if heading else source.stem)
     content = (ASSETS / 'viewer.html').read_text(encoding='utf-8')
