@@ -16,7 +16,7 @@
       const found = new Set(marks.map(mark => mark.dataset.sourceSymbol));
       const expected = typeof sourceMap === 'undefined' ? [] :
         Object.keys(sourceMap).filter(key => key.startsWith((index + 1) + ':'));
-      const row = {
+      results.push({
         title: diagram.title,
         width: Math.ceil(naturalWidth),
         height: Math.ceil(naturalHeight),
@@ -24,15 +24,7 @@
         sourceLinks: (marks.length || svg.querySelectorAll('a.source-link').length),
         missingNodes: expected.filter(key => !found.has(key)).map(key => key.split(':').slice(1).join(':')),
         sourceLinkError: svg.getAttribute('data-source-link-error'),
-      };
-      const standalone = svg.cloneNode(true);
-      standalone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-      standalone.setAttribute('width', naturalWidth);
-      standalone.setAttribute('height', naturalHeight);
-      standalone.style.maxWidth = 'none';
-      standalone.style.backgroundColor = '#fff';
-      row.svg = new XMLSerializer().serializeToString(standalone);
-      results.push(row);
+      });
     }
     report.textContent = JSON.stringify({diagrams: results});
   } catch (error) {

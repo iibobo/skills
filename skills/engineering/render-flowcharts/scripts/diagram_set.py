@@ -172,7 +172,7 @@ def find_browser():
     return next((str(path) for path in candidates if path.is_file()), None)
 
 
-def browser_check(page, source, browser, work, export_svg):
+def browser_check(page, source, browser, work):
     scratch = work / page.stem
     scratch.mkdir()
     probe = scratch / 'probe.html'
@@ -198,21 +198,15 @@ def browser_check(page, source, browser, work, export_svg):
 
     result = json.loads(html.unescape(match[1]))
     failed = bool(result.get('error'))
-    for index, row in enumerate(result['diagrams'], 1):
-        svg = row.pop('svg', None)
+    for row in result['diagrams']:
         failed |= bool(row.get('missingNodes') or row.get('sourceLinkError') or row.get('error'))
         if row.get('fitPercent', 100) < MIN_FIT_PERCENT:
             row['layout'] = 'review_readability'
-        if svg and export_svg:
-            output = page.parent / 'svg' / f'{page.stem}-{index}.svg'
-            output.parent.mkdir(exist_ok=True)
-            output.write_text(svg, encoding='utf-8')
-            row['svgFile'] = output.relative_to(page.parent).as_posix()
     result['status'] = 'failed' if failed else 'passed'
     return result
 
 
-def check_pages(directory, browser, require_browser, export_svg=False, static_only=False, kinds=()):
+def check_pages(directory, browser, require_browser, static_only=False, kinds=()):
     report = {'status': 'passed', 'viewport': VIEWPORT, 'ideaNavigation': 'not_checked', 'pages': {}}
     saved_report = directory / 'check.json'
     saved = json.loads(saved_report.read_text(encoding='utf-8')) if saved_report.is_file() else {}
@@ -231,7 +225,7 @@ def check_pages(directory, browser, require_browser, export_svg=False, static_on
             if issues:
                 item = {'status': 'failed', 'missingResources': issues}
             elif browser:
-                item = browser_check(page, source, browser, Path(temp), export_svg)
+                item = browser_check(page, source, browser, Path(temp))
                 item['static'] = 'passed'
                 if item['status'] == 'browser_unavailable':
                     report['browserFailure'] = {
@@ -604,7 +598,7 @@ def render_set(source, output, mapping_path, sequence_path, browser, require_bro
             versions = version_viewers(bundle, staged_assets, kinds)
         else:
             write_index(bundle, markdown, kinds)
-        report = check_pages(bundle, browser, require_browser, export_svg=True, static_only=static_only, kinds=kinds)
+        report = check_pages(bundle, browser, require_browser, static_only=static_only, kinds=kinds)
         if report['status'] != 'failed':
             inventory = bundle_paths(bundle) | {'check.json'}
             if archive:
