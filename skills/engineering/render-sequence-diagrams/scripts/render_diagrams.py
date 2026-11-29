@@ -13,7 +13,9 @@ from urllib.parse import quote
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 ASSETS = SKILL_ROOT / 'assets'
-RUNTIME_FILES = ('mermaid-12.3.0.min.js', 'mermaid-LICENSE', 'sequence-source-links.js', 'sequence-navigation.js')
+MERMAID = 'mermaid-12.3.0.min.js'
+SHARED_FILES = (MERMAID, 'mermaid-LICENSE')
+RUNTIME_FILES = ('sequence-source-links.js', 'sequence-navigation.js')
 ACTOR_ID = r'[\w$][\w$.-]*'
 ACTOR = re.compile(rf'(?:create\s+)?(?:participant|actor)\s+({ACTOR_ID})(?:\s+as\s+(?:(?:no)?wrap:\s*)?(.+))?')
 ARROW = r'(?:<<--?>>|--?(?:>>?|[x)]|\|[\\/]|//|\\\\)|(?:/\||//|\\\\)--?|\.\.>)'
@@ -171,8 +173,8 @@ def publish(output, resource_dir, staged_output, staged_resources, overwrite):
 
 def generate(source, output, title=None, overwrite=False, source_map=None, require_source_links=False):
     source, output = Path(source).resolve(), Path(output).resolve()
-    module_dir = output.parent / 'sequence-diagrams'
-    resources = module_dir / (output.stem + '.assets')
+    module_dir = output.parent / 'assets' / 'viewers'
+    resources = module_dir / output.stem
     resource_location = resources.resolve()
     if output == source or output.is_relative_to(SKILL_ROOT) or output.suffix.lower() != '.html':
         raise ValueError('Use an .html output outside the skill directory, distinct from the source.')
@@ -180,9 +182,11 @@ def generate(source, output, title=None, overwrite=False, source_map=None, requi
         raise ValueError('Markdown input must be outside the generated resources directory.')
     if not overwrite and (output.exists() or resources.exists()):
         raise ValueError('Output or resources already exist; use --overwrite.')
-    for name in ('viewer.html',) + RUNTIME_FILES:
+    for name in ('viewer.html',) + RUNTIME_FILES + SHARED_FILES:
         if not (ASSETS / name).is_file():
             raise ValueError(f'Skill package is incomplete: missing assets/{name}')
+    shared = output.parent / 'assets' / 'shared' / MERMAID.removesuffix('.min.js')
+    mermaid_url = quote((shared / MERMAID).relative_to(output.parent).as_posix(), safe='/')
     markdown = source.read_text(encoding='utf-8')
     diagrams = extract_diagrams(markdown)
     heading = re.search(r'^#[ \t]+(.+?)\s*$', markdown, re.M)
@@ -203,14 +207,11 @@ def generate(source, output, title=None, overwrite=False, source_map=None, requi
             raise ValueError('HTML output must differ from the source map.')
         if map_location.is_relative_to(resource_location):
             raise ValueError('Source map input must be outside the generated resources directory.')
-        if source_map.name.casefold() in {name.casefold() for name in (*RUNTIME_FILES, 'source.md')}:
-            raise ValueError(f'Source map name conflicts with a generated resource: {source_map.name}')
     mapping = json.loads(source_map.read_text(encoding='utf-8')) if source_map else {}
     symbols, scenes = validate_mapping(diagrams, mapping, require_source_links)
     encode = lambda value: json.dumps(value, ensure_ascii=False).replace('<', chr(92) + 'u003c')
-    source_link = source if source.parent == module_dir else resources / 'source.md'
     replacements = {
-        '@@SOURCE@@': html.escape(quote(source_link.relative_to(output.parent).as_posix(), safe='/'), quote=True),
+        '@@MERMAID@@': mermaid_url,
         '@@SOURCE_MAP@@': encode(symbols),
         '@@SEQUENCE_LINKS@@': encode(scenes),
         '@@INITIAL_ZOOM@@': str(initial_zoom),
@@ -219,7 +220,7 @@ def generate(source, output, title=None, overwrite=False, source_map=None, requi
         '@@DIAGRAMS@@': json.dumps(diagrams, ensure_ascii=False).replace('<', chr(92) + 'u003c'),
     }
     # One substitution pass prevents user text from being treated as template tokens.
-    content = re.sub(r'@@(?:TITLE|ASSETS|SOURCE|DIAGRAMS|INITIAL_ZOOM|SOURCE_MAP|SEQUENCE_LINKS)@@', lambda m: replacements[m[0]], content)
+    content = re.sub(r'@@(?:TITLE|ASSETS|MERMAID|DIAGRAMS|INITIAL_ZOOM|SOURCE_MAP|SEQUENCE_LINKS)@@', lambda m: replacements[m[0]], content)
     module_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='.render-', dir=module_dir) as directory:
         staged_output = Path(directory) / 'page.html'
@@ -227,11 +228,19 @@ def generate(source, output, title=None, overwrite=False, source_map=None, requi
         staged_resources.mkdir()
         for name in RUNTIME_FILES:
             shutil.copyfile(ASSETS / name, staged_resources / name)
-        if source_map:
-            (staged_resources / source_map.name).write_text(
-                json.dumps(mapping, ensure_ascii=False, indent=2), encoding='utf-8')
-        (staged_resources / 'source.md').write_text(markdown, encoding='utf-8')
         staged_output.write_text(content, encoding='utf-8')
+        shared.mkdir(parents=True, exist_ok=True)
+        for name in SHARED_FILES:
+            bundled, installed = ASSETS / name, shared / name
+            if installed.is_symlink():
+                raise ValueError(f'Expected a regular shared asset: {installed}')
+            if installed.exists():
+                if bundled.read_bytes() != installed.read_bytes():
+                    raise ValueError(f'Shared asset differs from the packaged version: {installed}')
+            else:
+                temporary = Path(directory) / name
+                shutil.copyfile(bundled, temporary)
+                temporary.replace(installed)
         publish(output, resources, staged_output, staged_resources, overwrite)
     return len(diagrams)
 
@@ -239,7 +248,7 @@ def generate(source, output, title=None, overwrite=False, source_map=None, requi
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
-    parser.add_argument('--output', type=Path)
+    parser.add_argument('--output', type=Path, help='Default: project design/<source-name>.html')
     parser.add_argument('--title')
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument('--source-map', type=Path)
@@ -259,13 +268,14 @@ def main():
             count = init_source_map(source, args.init_source_map, args.symbols_from)
             print(f'Created {args.init_source_map.resolve()} ({count} diagrams). Fill in source links or exclusion reasons.')
             return
-        output_root = source.parent.parent if source.parent.name == 'sequence-diagrams' else source.parent
-        output = (args.output or output_root / source.with_suffix('.html').name).resolve()
+        cwd = Path.cwd()
+        project = next((folder for folder in (cwd, *cwd.parents) if (folder / '.git').exists()), cwd)
+        output = (args.output or project / 'design' / source.with_suffix('.html').name).resolve()
         count = generate(args.source, output, args.title, args.overwrite, args.source_map, args.require_source_links)
     except (ValueError, OSError) as error:
         parser.exit(1, f'Error: {error}\n')
     print(f'Generated {output.resolve()} ({count} sequence diagrams).')
-    print(f'Offline resources: sequence-diagrams/{output.stem}.assets/; keep the relative layout.')
+    print('Offline resources: assets/; keep it next to the HTML.')
 
 
 if __name__ == '__main__':

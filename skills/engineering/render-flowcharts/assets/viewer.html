@@ -41,7 +41,7 @@ header{position:relative;z-index:2;display:flex;align-items:flex-start;justify-c
 .legend-key .failure{fill:var(--diagram-failure-fill);stroke:var(--diagram-failure-stroke)}
 @media(max-width:640px){header{flex-wrap:wrap;gap:6px}.header-copy{flex-basis:100%}}
 </style></head><body>
-<header><div class="header-copy"><h1>@@TITLE@@</h1><p><a href="@@SOURCE@@">阅读 Markdown 源文件</a> · 拖动画布 · Shift + 滚轮缩放</p></div>
+<header><div class="header-copy"><h1>@@TITLE@@</h1><p>拖动画布 · Shift + 滚轮缩放</p></div>
 <details class="diagram-legend" id="diagram-legend">
 <summary>流程图图例</summary>
 <ul class="legend-items">
@@ -63,7 +63,7 @@ header{position:relative;z-index:2;display:flex;align-items:flex-start;justify-c
 <script src="@@ASSETS@@/flowchart-edges.js"></script>
 <script id="diagram-data" type="application/json">@@DIAGRAMS@@</script>
 <script id="source-map" type="application/json">@@SOURCE_MAP@@</script>
-<script src="@@ASSETS@@/mermaid-12.3.0.min.js"></script>
+<script src="@@MERMAID@@"></script>
 <script>
 'use strict';
 
@@ -462,7 +462,7 @@ document.getElementById('export').onclick = () => {
 };
 
 if (typeof mermaid === 'undefined') {
-  status.textContent = 'Mermaid.js 加载失败，请保留 HTML 与图类型目录的相对位置。';
+  status.textContent = 'Mermaid.js 加载失败，请保留 HTML 与assets/ 目录的相对位置。';
 } else {
   mermaid.initialize({
     startOnLoad: false,

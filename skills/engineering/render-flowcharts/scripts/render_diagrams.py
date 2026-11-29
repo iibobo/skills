@@ -11,7 +11,9 @@ from urllib.parse import quote
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 ASSETS = SKILL_ROOT / 'assets'
-RUNTIME_FILES = ('mermaid-12.3.0.min.js', 'mermaid-LICENSE', 'diagram-navigation.js', 'flowchart-edges.js')
+MERMAID = 'mermaid-12.3.0.min.js'
+SHARED_FILES = (MERMAID, 'mermaid-LICENSE')
+RUNTIME_FILES = ('diagram-navigation.js', 'flowchart-edges.js')
 
 
 # Skip quoted labels (including multiline Markdown strings) and Mermaid comments.
@@ -68,6 +70,11 @@ def extract_source_map(diagrams, require_source_links=False, first_lines=None):
         first_line = first_lines[index - 1] if first_lines is not None else 1
         line, position = first_line, 0
         has_directive = False
+        # Strip comments and quoted labels before checking that an ID occurs
+        # in the graph. The browser check confirms the exact rendered nodes.
+        graph_text = FLOW_TOKENS.sub(
+            lambda token: ' ' if token['node'] is None else token[0], source)
+        graph_words = set(re.findall(r'[\w$]+(?:-[\w$]+)*', graph_text))
         for token in FLOW_TOKENS.finditer(source):
             if token['prefix'] is None and token['node'] is None:
                 continue
@@ -99,6 +106,8 @@ def extract_source_map(diagrams, require_source_links=False, first_lines=None):
                 issue = source_target_error(node_id, target)
                 if issue:
                     errors.append(f'{context}: {issue}')
+                elif node_id not in graph_words:
+                    errors.append(f'{context}: unknown graph node {node_id!r}')
                 else:
                     source_map[f'{index}:{node_id}'] = target
         if require_source_links and not has_directive:
@@ -144,33 +153,34 @@ def publish(output, resource_dir, staged_output, staged_resources, overwrite):
 
 def generate(source, output, title=None, overwrite=False, require_source_links=False):
     source, output = Path(source).resolve(), Path(output).resolve()
-    module_dir = output.parent / 'flowcharts'
-    resources = module_dir / (output.stem + '.assets')
+    module_dir = output.parent / 'assets' / 'viewers'
+    resources = module_dir / output.stem
     if output == source or output.is_relative_to(SKILL_ROOT) or output.suffix.lower() != '.html':
         raise ValueError('Use an .html output outside the skill directory, distinct from the source.')
     if source.is_relative_to(resources.resolve()):
         raise ValueError('Markdown input must be outside the generated resources directory.')
     if not overwrite and (output.exists() or resources.exists()):
         raise ValueError('Output or resources already exist; use --overwrite.')
-    for name in ('viewer.html',) + RUNTIME_FILES:
+    for name in ('viewer.html',) + RUNTIME_FILES + SHARED_FILES:
         if not (ASSETS / name).is_file():
             raise ValueError(f'Skill package is incomplete: missing assets/{name}')
+    shared = output.parent / 'assets' / 'shared' / MERMAID.removesuffix('.min.js')
+    mermaid_url = quote((shared / MERMAID).relative_to(output.parent).as_posix(), safe='/')
     markdown = source.read_text(encoding='utf-8')
     diagrams, first_lines = read_flowcharts(markdown)
     source_map = extract_source_map(diagrams, require_source_links, first_lines)
     heading = re.search(r'^#[ \t]+(.+?)\s*$', markdown, re.M)
     title = title or (heading[1] if heading else source.stem)
     content = (ASSETS / 'viewer.html').read_text(encoding='utf-8')
-    source_link = source if source.parent == module_dir else resources / 'source.md'
     replacements = {
-        '@@SOURCE@@': html.escape(quote(source_link.relative_to(output.parent).as_posix(), safe='/'), quote=True),
+        '@@MERMAID@@': mermaid_url,
         '@@TITLE@@': html.escape(title),
         '@@ASSETS@@': html.escape(quote(resources.relative_to(output.parent).as_posix(), safe='/'), quote=True),
         '@@DIAGRAMS@@': json.dumps(diagrams, ensure_ascii=False).replace('<', '\\u003c'),
         '@@SOURCE_MAP@@': json.dumps(source_map, ensure_ascii=False).replace('<', '\\u003c'),
     }
     # One substitution pass prevents user text from being treated as template tokens.
-    content = re.sub(r'@@(?:TITLE|ASSETS|SOURCE|DIAGRAMS|SOURCE_MAP)@@', lambda m: replacements[m[0]], content)
+    content = re.sub(r'@@(?:TITLE|ASSETS|MERMAID|DIAGRAMS|SOURCE_MAP)@@', lambda m: replacements[m[0]], content)
     module_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='.render-', dir=module_dir) as directory:
         staged_output = Path(directory) / 'page.html'
@@ -178,8 +188,19 @@ def generate(source, output, title=None, overwrite=False, require_source_links=F
         staged_resources.mkdir()
         for name in RUNTIME_FILES:
             shutil.copyfile(ASSETS / name, staged_resources / name)
-        (staged_resources / 'source.md').write_text(markdown, encoding='utf-8')
         staged_output.write_text(content, encoding='utf-8')
+        shared.mkdir(parents=True, exist_ok=True)
+        for name in SHARED_FILES:
+            bundled, installed = ASSETS / name, shared / name
+            if installed.is_symlink():
+                raise ValueError(f'Expected a regular shared asset: {installed}')
+            if installed.exists():
+                if bundled.read_bytes() != installed.read_bytes():
+                    raise ValueError(f'Shared asset differs from the packaged version: {installed}')
+            else:
+                temporary = Path(directory) / name
+                shutil.copyfile(bundled, temporary)
+                temporary.replace(installed)
         publish(output, resources, staged_output, staged_resources, overwrite)
     return len(diagrams)
 
@@ -187,7 +208,7 @@ def generate(source, output, title=None, overwrite=False, require_source_links=F
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
-    parser.add_argument('--output', type=Path)
+    parser.add_argument('--output', type=Path, help='Default: project design/<source-name>.html')
     parser.add_argument('--title')
     parser.add_argument('--overwrite', action='store_true')
     parser.add_argument('--require-source-links', action='store_true',
@@ -195,13 +216,14 @@ def main():
     args = parser.parse_args()
     try:
         source = args.source.resolve()
-        output_root = source.parent.parent if source.parent.name == 'flowcharts' else source.parent
-        output = (args.output or output_root / source.with_suffix('.html').name).resolve()
+        cwd = Path.cwd()
+        project = next((folder for folder in (cwd, *cwd.parents) if (folder / '.git').exists()), cwd)
+        output = (args.output or project / 'design' / source.with_suffix('.html').name).resolve()
         count = generate(args.source, output, args.title, args.overwrite, args.require_source_links)
     except (ValueError, OSError) as error:
         parser.exit(1, f'Error: {error}\n')
     print(f'Generated {output.resolve()} ({count} flowcharts).')
-    print(f'Offline resources: flowcharts/{output.stem}.assets/; keep the relative layout.')
+    print('Offline resources: assets/; keep it next to the HTML.')
 
 
 if __name__ == '__main__':

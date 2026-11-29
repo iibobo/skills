@@ -8,7 +8,8 @@
 
 同时要三种图时，可以这样说：「画台账附件生成与投递的类图、时序图、流程图，用于讲解定时任务主链。实时导出另算。保留源码跳转。」默认按点名的链路和关键分支取证一次，三种图复用同版本的符号和已有 Markdown。需要逐分支排查、只看纯图、适配 PPT 尺寸或在 IDEA 中逐项验收时，再补充对应要求。
 
-生成 HTML 需要 Python 3.9+。只需 Mermaid 或 Markdown 时，在任务中指定交付格式。分享离线页面时，将顶层 HTML 和相邻模块目录一起搬移。
+组合图集可用[批量生成与验收命令](skills/engineering/render-flowcharts/references/diagram-set.md)，从同一份 Markdown 和源码映射生成可离线查看的 HTML 图集。
+从当前项目运行批量命令，入口与资源由 `design/index.html` 和 `design/assets/` 共享，主题的图源、映射和生成物同级放在 `design/<主题>/`。用 `--output` 可生成可单独迁移的图集。生成 HTML 需要 Python 3.9+。只需 Mermaid 或 Markdown 时，在任务中指定交付格式。分享离线页面时，将HTML 和相邻的 `assets/` 目录一起搬移。
 
 <img src="docs/images/codex-diagram-skills.png" alt="在 Codex 中调用绘图技能" width="640">
 
@@ -65,5 +66,7 @@ npm run check
 claude plugin validate . --strict
 claude plugin validate .claude-plugin/plugin.json --strict
 ```
+
+`npm run check` 针对源码检出。运行 `python3 scripts/check_release.py` 可验证发布包、独立技能与迁移后的离线图集。
 
 `package.json` 是版本来源。使用 `npm version patch --no-git-tag-version` 更新补丁版本并同步插件清单。需要时改用 `minor` 或 `major`。打包步骤与平台实测见[分发约定](docs/authoring.md#构建发布包)和[验证记录](docs/verification.md)。

@@ -56,7 +56,6 @@ def check_standalone(archive_path, skill, directory):
 def check_diagram_output(skill_root, directory):
     skill = skill_root.name
     source = skill_root / 'assets/example.md'
-    expected = source.read_bytes()
     output = directory / 'output' / '示例 图.html'
     run(sys.executable, str(skill_root / 'scripts/render_diagrams.py'), str(source), '--output', str(output), cwd=directory)
     shutil.rmtree(skill_root.parent)
@@ -65,8 +64,9 @@ def check_diagram_output(skill_root, directory):
     content = (relocated / output.name).read_text(encoding='utf-8')
     data = re.search(r'<script id="diagram-data" type="application/json">(.*?)</script>', content, re.S)
     assert data and len(json.loads(data[1])) == 2, skill
-    snapshot, = relocated.glob('*/*.assets/source.md')
-    assert snapshot.read_bytes().replace(b'\r\n', b'\n') == expected.replace(b'\r\n', b'\n'), skill
+    assert not list(relocated.rglob('*.md')), skill
+    mermaid, = relocated.glob('assets/shared/mermaid-*/mermaid-*.min.js')
+    assert mermaid.is_file(), skill
     links = LocalLinks()
     links.feed(content)
     assert links.links, skill
@@ -75,6 +75,27 @@ def check_diagram_output(skill_root, directory):
         target = relocated / unquote(url.path)
         assert not url.scheme and not url.netloc and target.resolve().is_relative_to(relocated) and target.is_file(), link
     print(f'{skill}: standalone generation and relocated resources passed', flush=True)
+
+
+def check_diagram_set(unpacked, work):
+    skills = unpacked / 'skills'
+    source = work / '组合图.md'
+    source.write_text('\n\n'.join(
+        (skills / name / 'assets/example.md').read_text(encoding='utf-8')
+        for name in sorted(DIAGRAM_SKILLS)), encoding='utf-8')
+    output = work / '离线图集'
+    command = skills / 'render-flowcharts/scripts/diagram_set.py'
+    report = json.loads(run(sys.executable, str(command), 'render', str(source), '--output',
+                            str(output), '--static-only', '--zip', cwd=work))
+    assert len(report['pages']) == len(DIAGRAM_SKILLS), report
+    assert all(page['static'] == 'passed' for page in report['pages'].values()), report
+    relocated = work / '迁移图集'
+    with ZipFile(output / 'diagrams.zip') as archive:
+        archive.extractall(relocated)
+    report = json.loads(run(sys.executable, str(command), 'check', str(relocated),
+                            '--static-only', cwd=work))
+    assert all(page['static'] == 'passed' for page in report['pages'].values()), report
+    print('Combined diagram generation from plugin package and relocated ZIP passed', flush=True)
 
 
 def codex_skill_names(cwd, env):
@@ -159,6 +180,8 @@ def main():
             archive.extractall(unpacked)
         for skill in sorted(skills):
             check_standalone(archives / f'{skill}-{version}.zip', skill, work / skill)
+        if DIAGRAM_SKILLS <= skills:
+            check_diagram_set(unpacked, work)
         if args.install:
             check_installation(unpacked, work, plugin, marketplace, skills)
 

@@ -6,7 +6,7 @@
 
 下面以已检出本仓库为前提，本地命令均从仓库根目录执行。需要从 GitHub 安装时，须先确保远端已包含当前插件文件；本地修改不会自动同步到远端。
 
-三个技能的生成器兼容 Python 3.9+ 标准库。生产环境和新电脑建议安装仍受维护的 Python 版本，例如 Python 3.12 或 3.14。离线页面需要现代浏览器。分发页面时，请保留顶层 HTML 和对应模块目录的相对位置。IDEA 源码跳转需要另装兼容的 Diagram Source Navigator，并在目标项目中索引相关源码或依赖。[Python 版本支持状态](https://devguide.python.org/versions/)
+三个技能的生成器兼容 Python 3.9+ 标准库。生产环境和新电脑建议安装仍受维护的 Python 版本，例如 Python 3.12 或 3.14。离线页面需要现代浏览器。分发页面时，请保留HTML 和相邻的 `assets/`的相对位置。IDEA 源码跳转需要另装兼容的 Diagram Source Navigator，并在目标项目中索引相关源码或依赖。[Python 版本支持状态](https://devguide.python.org/versions/)
 
 ## 从 ZIP 安装
 

@@ -57,8 +57,8 @@ class SourceLinksTest(unittest.TestCase):
         self.assertEqual(self.generate(), 1)
         page = (self.root / 'out.html').read_text()
         self.assertIn('example.Request', page)
-        self.assertFalse((self.root / 'class-diagrams/out.assets/sources').exists())
-        self.assertEqual((self.root / 'class-diagrams/out.assets/source.md').read_text(), self.source.read_text())
+        self.assertFalse((self.root / 'assets/viewers/out/sources').exists())
+        self.assertFalse((self.root / 'assets/viewers/out/source.md').exists())
 
     def test_missing_method_fails_before_creating_output(self):
         self.data['Worker']['methods'] = {}
@@ -98,7 +98,7 @@ class SourceLinksTest(unittest.TestCase):
         java.write_text('class Worker {}\n')
         self.data = {'Worker': {'file': java.name, 'line': 1}}
         self.generate()
-        assets = self.root / 'class-diagrams/out.assets'
+        assets = self.root / 'assets/viewers/out'
         self.assertEqual(len(list((assets / 'sources').glob('*Worker.java'))), 1)
         notes = assets.parent / 'notes.md'
         notes.write_text('Keep this file.\n')
@@ -107,13 +107,14 @@ class SourceLinksTest(unittest.TestCase):
 
         self.assertFalse((assets / 'sources').exists())
         self.assertNotIn('Worker.java', (self.root / 'out.html').read_text())
-        self.assertEqual((assets / 'source.md').read_text(), self.source.read_text())
+        self.assertFalse((assets / 'source.md').exists())
         self.assertEqual(notes.read_text(), 'Keep this file.\n')
 
     def test_failed_overwrite_preserves_previous_resources(self):
         self.generate()
-        assets = self.root / 'class-diagrams/out.assets'
-        before = (assets / 'source.md').read_bytes()
+        assets = self.root / 'assets/viewers/out'
+        sentinel = assets / 'previous.txt'
+        sentinel.write_text('previous')
         output = self.root / 'out.html'
         output.unlink()
         output.mkdir()
@@ -122,7 +123,7 @@ class SourceLinksTest(unittest.TestCase):
         with self.assertRaises(OSError):
             renderer.generate(self.source, output, overwrite=True)
 
-        self.assertEqual((assets / 'source.md').read_bytes(), before)
+        self.assertEqual(sentinel.read_text(), 'previous')
         self.assertTrue(output.is_dir())
         self.assertEqual(list(assets.parent.iterdir()), [assets])
 

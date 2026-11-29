@@ -31,7 +31,7 @@ class FlowchartRendererTest(unittest.TestCase):
         page = self.output.read_text()
         data = json.loads(re.search(r'id="diagram-data" type="application/json">(.*?)</script>', page, re.S)[1])
         self.assertEqual(data, renderer.extract_diagrams(markdown))
-        self.assertEqual((self.output.parent / 'flowcharts/flows.assets/source.md').read_text(), markdown)
+        self.assertFalse((self.output.parent / 'assets/viewers/flows/source.md').exists())
 
     def test_no_diagrams_rejects_before_writing(self):
         self.source.write_text('# Not a flowchart\n```mermaid\nclassDiagram\n class A\n```\n')
@@ -84,7 +84,7 @@ flowchart LR
 '''
         self.source.write_text(markdown, encoding='utf-8')
         self.assertEqual(renderer.generate(self.source, self.output, require_source_links=True), 1)
-        self.assertEqual((self.output.parent / 'flowcharts/flows.assets/source.md').read_text(), markdown)
+        self.assertFalse((self.output.parent / 'assets/viewers/flows/source.md').exists())
 
     def test_graph_alias_and_all_directions_preserve_source(self):
         for kind in ('flowchart', 'graph'):
@@ -104,17 +104,20 @@ flowchart LR
 
     def test_failed_overwrite_preserves_previous_page_and_resources(self):
         renderer.generate(self.source, self.output)
-        assets = self.output.parent / 'flowcharts/flows.assets'
-        before = self.output.read_bytes(), (assets / 'source.md').read_bytes()
+        assets = self.output.parent / 'assets/viewers/flows'
+        sentinel = assets / 'previous.txt'
+        sentinel.write_text('previous')
+        before = self.output.read_bytes()
         self.source.write_text(self.source.read_text() + '\nChanged guide.\n')
 
         with patch.object(Path, 'replace', side_effect=PermissionError('Cannot replace page')):
             with self.assertRaises(PermissionError):
                 renderer.generate(self.source, self.output, title='Changed', overwrite=True)
 
-        self.assertEqual((self.output.read_bytes(), (assets / 'source.md').read_bytes()), before)
+        self.assertEqual(self.output.read_bytes(), before)
+        self.assertEqual(sentinel.read_text(), 'previous')
         self.assertEqual(list(assets.parent.iterdir()), [assets])
-        self.assertCountEqual(self.output.parent.iterdir(), [self.output, assets.parent])
+        self.assertCountEqual(self.output.parent.iterdir(), [self.output, assets.parent.parent])
 
     def test_user_text_cannot_escape_json_or_trigger_template_replacement(self):
         self.source.write_text('# <标题> @@ASSETS@@\n```mermaid\nflowchart TB\n A["</script><script>alert(1)</script>"]\n```\n')
@@ -137,11 +140,11 @@ flowchart LR
         shutil.move(str(self.output.parent), moved)
         self.source.unlink()
         page = (moved / 'flows.html').read_text()
-        for link in re.findall(r'(?:src|href)="(flowcharts/flows.assets/[^"]+)"', page):
+        for link in re.findall(r'(?:src|href)="(assets/[^"]+)"', page):
             self.assertTrue((moved / link).is_file(), link)
-        self.assertIn('src="flowcharts/flows.assets/flowchart-edges.js"', page)
+        self.assertIn('src="assets/viewers/flows/flowchart-edges.js"', page)
         self.assertNotIn(str(renderer.SKILL_ROOT), page)
-        self.assertEqual((moved / 'flowcharts/flows.assets/mermaid-12.3.0.min.js').read_bytes(), (renderer.ASSETS / 'mermaid-12.3.0.min.js').read_bytes())
+        self.assertEqual((moved / 'assets/shared/mermaid-12.3.0/mermaid-12.3.0.min.js').read_bytes(), (renderer.ASSETS / 'mermaid-12.3.0.min.js').read_bytes())
 
     def test_source_maps_keep_repeated_node_ids_in_their_diagrams(self):
         markdown = '''# 流程
@@ -168,7 +171,7 @@ flowchart LR
             '1:Check': {'className': 'demo.Worker$Nested', 'line': 1},
             '2:Check': {'className': 'demo.Worker', 'line': 22},
         })
-        self.assertEqual((self.output.parent / 'flowcharts/flows.assets/source.md').read_text(encoding='utf-8'), markdown)
+        self.assertFalse((self.output.parent / 'assets/viewers/flows/source.md').exists())
 
     def test_required_source_links_reject_missing_or_empty_maps_per_diagram(self):
         for directive in ("", "  %% source-map: {}\n"):

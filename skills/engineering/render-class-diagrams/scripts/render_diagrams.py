@@ -12,7 +12,9 @@ from urllib.parse import quote
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 ASSETS = SKILL_ROOT / 'assets'
-RUNTIME_FILES = ('mermaid-12.3.0.min.js', 'class-diagram-layout.js', 'class-diagram-source-links.js', 'mermaid-LICENSE', 'diagram-navigation.js')
+MERMAID = 'mermaid-12.3.0.min.js'
+SHARED_FILES = (MERMAID, 'mermaid-LICENSE')
+RUNTIME_FILES = ('class-diagram-layout.js', 'class-diagram-source-links.js', 'diagram-navigation.js')
 
 
 def extract_diagrams(markdown):
@@ -115,18 +117,20 @@ def generate(source, output, title=None, subtitle='类与接口关系图 · 主�
         raise ValueError('Output must be outside the skill directory.')
     if output == source:
         raise ValueError('HTML output must differ from Markdown source.')
-    module_dir = output.parent / 'class-diagrams'
-    resource_dir = module_dir / (output.stem + '.assets')
+    module_dir = output.parent / 'assets' / 'viewers'
+    resource_dir = module_dir / output.stem
     resource_location = resource_dir.resolve()
     source_map = Path(source_map).resolve() if source_map else None
     if source.is_relative_to(resource_location) or (source_map and source_map.is_relative_to(resource_location)):
         raise ValueError('Markdown and source map inputs must be outside the generated resources directory.')
     if not overwrite and (output.exists() or resource_dir.exists()):
         raise ValueError(f'Output or resources already exist: {output}; use --overwrite.')
-    required = ('viewer.html',) + RUNTIME_FILES
+    required = ('viewer.html',) + RUNTIME_FILES + SHARED_FILES
     for name in required:
         if not (ASSETS / name).is_file():
             raise ValueError(f'Skill package is incomplete: missing assets/{name}')
+    shared = output.parent / 'assets' / 'shared' / MERMAID.removesuffix('.min.js')
+    mermaid_url = quote((shared / MERMAID).relative_to(output.parent).as_posix(), safe='/')
     markdown = source.read_text(encoding='utf-8')
     diagrams = extract_diagrams(markdown)
     if not title:
@@ -135,18 +139,17 @@ def generate(source, output, title=None, subtitle='类与接口关系图 · 主�
     content = (ASSETS / 'viewer.html').read_text(encoding='utf-8')
     content = replace_once(r'<title>.*?</title>', '<title>' + html.escape(title) + '</title>', content)
     resource_url = quote(resource_dir.relative_to(output.parent).as_posix(), safe='/')
-    source_url = quote(source.relative_to(output.parent).as_posix(), safe='/') if source.parent == module_dir else resource_url + '/source.md'
-    link = html.escape(source_url, quote=True)
-    header = f'<div class="header-copy"><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)} <a href="{link}">阅读完整指南</a></p></div>'
+    header = f'<div class="header-copy"><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p></div>'
     content = replace_once(r'<div class="header-copy">.*?</div>', header, content)
     data = json.dumps(diagrams, ensure_ascii=False).replace('<', '\\u003c')
     content = replace_once(r'<script id="diagram-data" type="application/json">.*?</script>',
                            '<script id="diagram-data" type="application/json">' + data + '</script>', content)
-    for name in (name for name in RUNTIME_FILES if name.endswith('.js')):
+    for name in (*RUNTIME_FILES, MERMAID):
         original = f'src="{name}"'
         if content.count(original) != 1:
             raise ValueError(f'Template must reference {name} exactly once.')
-        content = content.replace(original, 'src="' + resource_url + '/' + name + '"')
+        url = mermaid_url if name == MERMAID else resource_url + "/" + name
+        content = content.replace(original, f'src="{url}"')
     source_files = {}
     mapping = json.loads(source_map.read_text(encoding='utf-8')) if source_map else {}
     if not isinstance(mapping, dict):
@@ -191,22 +194,30 @@ def generate(source, output, title=None, subtitle='类与接口关系图 · 主�
     mapping_json = json.dumps(mapping, ensure_ascii=False).replace('<', '\\u003c')
     content = replace_once(r'<script id="source-map" type="application/json">.*?</script>',
                           '<script id="source-map" type="application/json">' + mapping_json + '</script>', content)
-    files = list(RUNTIME_FILES)
-    if (ASSETS / 'mermaid-third-party-LICENSE.txt').is_file():
-        files.append('mermaid-third-party-LICENSE.txt')
     module_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.class-diagram-', dir=module_dir) as directory:
         staged_output = Path(directory) / 'page.html'
         staged_resources = Path(directory) / 'resources'
         staged_resources.mkdir()
-        for name in files:
+        for name in RUNTIME_FILES:
             shutil.copyfile(ASSETS / name, staged_resources / name)
         if source_files:
             (staged_resources / 'sources').mkdir()
             for name, origin in source_files.items():
                 shutil.copyfile(origin, staged_resources / 'sources' / name)
-        (staged_resources / 'source.md').write_text(markdown, encoding='utf-8')
         staged_output.write_text(content, encoding='utf-8')
+        shared.mkdir(parents=True, exist_ok=True)
+        for name in SHARED_FILES:
+            bundled, installed = ASSETS / name, shared / name
+            if installed.is_symlink():
+                raise ValueError(f'Expected a regular shared asset: {installed}')
+            if installed.exists():
+                if bundled.read_bytes() != installed.read_bytes():
+                    raise ValueError(f'Shared asset differs from the packaged version: {installed}')
+            else:
+                temporary = Path(directory) / name
+                shutil.copyfile(bundled, temporary)
+                temporary.replace(installed)
         publish(output, resource_dir, staged_output, staged_resources, overwrite)
     return len(diagrams)
 
@@ -214,7 +225,7 @@ def generate(source, output, title=None, subtitle='类与接口关系图 · 主�
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path, help='Markdown containing Mermaid class diagrams')
-    parser.add_argument('--output', type=Path, help='Default: top-level HTML in the diagram output directory')
+    parser.add_argument('--output', type=Path, help='Default: project design/<source-name>.html')
     parser.add_argument('--title', help='Default: Markdown H1')
     parser.add_argument('--subtitle', default='类与接口关系图 · 主要职责与核心方法')
     parser.add_argument('--source-map', type=Path, help='JSON symbolic class/method targets or optional local file/line locations')
@@ -223,13 +234,14 @@ def main():
     args = parser.parse_args()
     try:
         source = args.source.resolve()
-        output_root = source.parent.parent if source.parent.name == 'class-diagrams' else source.parent
-        output = (args.output or output_root / source.with_suffix('.html').name).resolve()
+        cwd = Path.cwd()
+        project = next((folder for folder in (cwd, *cwd.parents) if (folder / '.git').exists()), cwd)
+        output = (args.output or project / 'design' / source.with_suffix('.html').name).resolve()
         count = generate(source, output, args.title, args.subtitle, args.overwrite, args.source_map, args.require_source_links)
     except (ValueError, OSError, TypeError) as error:
         parser.exit(1, f'Error: {error}\n')
     print(f'Generated {output} ({count} class diagrams).')
-    print(f'Offline resources: class-diagrams/{output.stem}.assets/; keep the relative layout.')
+    print('Offline resources: assets/; keep it next to the HTML.')
 
 
 if __name__ == '__main__':

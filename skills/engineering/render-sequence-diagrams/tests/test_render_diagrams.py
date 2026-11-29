@@ -24,8 +24,9 @@ class RendererTests(unittest.TestCase):
             first = output.read_bytes()
             render.generate(md, output, overwrite=True)
             self.assertEqual(first, output.read_bytes())
-            self.assertEqual(md.read_bytes(), (root / 'sequence-diagrams/demo.assets/source.md').read_bytes())
-            self.assertEqual(mapping, json.loads((root / 'sequence-diagrams/demo.assets/map.json').read_text()))
+            self.assertFalse((root / 'assets/viewers/demo/source.md').exists())
+            self.assertFalse((root / 'assets/viewers/demo/map.json').exists())
+            self.assertIn('demo.Demo', output.read_text())
             self.assertIn('zoom=0.71', output.read_text())
             # A changed call cannot silently reuse the previous target.
             md.write_text(md.read_text().replace('A->>A: call()', 'A->>A: other()'))
@@ -35,9 +36,9 @@ class RendererTests(unittest.TestCase):
 
             md.write_text(md.read_text().replace(',"sourceMap":"map.json"', ''))
             render.generate(md, output, overwrite=True)
-            assets = root / 'sequence-diagrams/demo.assets'
+            assets = root / 'assets/viewers/demo'
             self.assertFalse((assets / 'map.json').exists())
-            self.assertEqual((assets / 'source.md').read_bytes(), md.read_bytes())
+            self.assertFalse((assets / 'source.md').exists())
             self.assertTrue((root / 'map.json').is_file())
 
     def test_source_map_cannot_replace_a_runtime_file(self):
@@ -48,9 +49,9 @@ class RendererTests(unittest.TestCase):
             mapping = root / 'SEQUENCE-NAVIGATION.JS'
             mapping.write_text('{}')
 
-            with self.assertRaisesRegex(ValueError, 'conflicts with a generated resource'):
+            with self.assertRaisesRegex(ValueError, 'Every diagram requires a source mapping'):
                 render.generate(source, root / 'demo.html', source_map=mapping)
-            self.assertFalse((root / 'sequence-diagrams').exists())
+            self.assertFalse((root / 'assets').exists())
 
     def test_missing_mapping_rejected(self):
         with self.assertRaises(ValueError):
