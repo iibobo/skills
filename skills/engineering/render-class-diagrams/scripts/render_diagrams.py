@@ -44,7 +44,8 @@ def replace_once(pattern, replacement, content):
 
 def missing_source_links(diagrams, mapping):
     def normalize(signature):
-        return re.sub(r'\s+', '', signature).lstrip('+-#~').rstrip('$*')
+        signature = re.sub(r'\s+', '', signature).lstrip('+-#~').rstrip('$*')
+        return re.sub(r'[<>]', '~', signature)
 
     displayed = {}
     for diagram in diagrams:
@@ -61,6 +62,15 @@ def missing_source_links(diagrams, mapping):
             if line == '}':
                 current = None
                 continue
+            if current is None:
+                relation = re.match(
+                    r'([\w$]+)(?:~[^~]+~)?\s*(?:"[^"]*"\s*)?'
+                    r'[<|*o()]*(?:--|\.\.)[>|*o()]*\s*(?:"[^"]*"\s*)?'
+                    r'([\w$]+)(?:~[^~]+~)?(?=\s|:|$)', line)
+                if relation:
+                    for name in relation.groups():
+                        displayed.setdefault(name, set())
+                    continue
             name, member = inline_member.groups() if inline_member else (current, line)
             if name:
                 methods = displayed.setdefault(name, set())
@@ -113,14 +123,16 @@ def publish(output, resource_dir, staged_output, staged_resources, overwrite):
 
 def generate(source, output, title=None, subtitle='类与接口关系图 · 主要职责与核心方法', overwrite=False, source_map=None, require_source_links=False):
     source, output = Path(source).resolve(), Path(output).resolve()
-    if output.is_relative_to(SKILL_ROOT):
-        raise ValueError('Output must be outside the skill directory.')
+    if output.is_relative_to(SKILL_ROOT) or output.suffix.lower() != '.html':
+        raise ValueError('Use an .html output outside the skill directory.')
     if output == source:
         raise ValueError('HTML output must differ from Markdown source.')
     module_dir = output.parent / 'assets' / 'viewers'
     resource_dir = module_dir / output.stem
     resource_location = resource_dir.resolve()
     source_map = Path(source_map).resolve() if source_map else None
+    if source_map == output:
+        raise ValueError('HTML output must differ from the source map.')
     if source.is_relative_to(resource_location) or (source_map and source_map.is_relative_to(resource_location)):
         raise ValueError('Markdown and source map inputs must be outside the generated resources directory.')
     if not overwrite and (output.exists() or resource_dir.exists()):

@@ -23,6 +23,12 @@ class SequenceRendererTest(unittest.TestCase):
         self.source.write_text((renderer.ASSETS / 'example.md').read_text())
         self.output = self.root / 'output space' / 'flows.html'
 
+    def test_message_separator_preserves_entity_terminators(self):
+        actors, messages = renderer.navigation_items(
+            'sequenceDiagram\nA->>B: call() #35; #quot;; B-->>A: done\n')
+        self.assertEqual(actors, {'A': 'A', 'B': 'B'})
+        self.assertEqual(messages, [('A', 'B', 'call() #35; #quot;'), ('B', 'A', 'done')])
+
     def test_multiple_diagrams_preserve_source_and_ignore_other_types(self):
         markdown = self.source.read_text() + '\n```mermaid\nclassDiagram\n class A\n```\n'
         self.source.write_text(markdown)

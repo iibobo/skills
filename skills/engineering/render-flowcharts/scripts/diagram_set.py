@@ -126,6 +126,7 @@ class OfflinePage(HTMLParser):
     def __init__(self):
         super().__init__()
         self.references = []
+        self.links = []
 
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
@@ -133,9 +134,12 @@ class OfflinePage(HTMLParser):
             self.references.append(attrs['src'])
         if tag in ('a', 'link') and attrs.get('href'):
             self.references.append(attrs['href'])
+        if tag == 'a' and attrs.get('href'):
+            self.links.append(attrs['href'])
 
 
-def static_check(page, viewer=True):
+def static_check(page, viewer=True, required_links=()):
+    base = page.parent.resolve()
     parser = OfflinePage()
     source = page.read_text(encoding='utf-8')
     parser.feed(source)
@@ -144,8 +148,15 @@ def static_check(page, viewer=True):
         url = urlsplit(reference)
         if url.scheme or url.netloc or not url.path:
             continue
-        if not (page.parent / unquote(url.path)).is_file():
+        if not (base / unquote(url.path)).is_file():
             problems.append(reference)
+    if required_links:
+        targets = set()
+        for url in map(urlsplit, parser.links):
+            if not url.scheme and not url.netloc and url.path:
+                targets.add((base / unquote(url.path)).resolve())
+        for target in sorted(set(required_links) - targets):
+            problems.append(f'Missing index link: {target.relative_to(base).as_posix()}')
     if viewer and (not parser.references or 'id="diagram-data"' not in source):
         problems.append('Expected a generated diagram viewer')
     return source, problems
@@ -273,19 +284,19 @@ def check_replacement(output, overwrite):
         raise ValueError(f'Cannot verify generated output at {output}; choose a new directory')
     previous = json.loads(report_path.read_text(encoding='utf-8'))
     expected = previous.get('generatedPaths')
-    if expected is None and (output / 'diagrams.zip').is_file():
-        # Older zipped sets carry their inventory in the archive.
-        with ZipFile(output / 'diagrams.zip') as archive:
-            files = {Path(name) for name in archive.namelist()}
-        expected = {'diagrams.zip'}
-        for file in files:
-            expected.add(file.as_posix())
-            expected.update(parent.as_posix() for parent in file.parents if parent != Path('.'))
-    if expected is None:
-        raise ValueError(f'No generated file inventory in {output}; choose a new directory')
-    extra = bundle_paths(output) - set(expected)
+    digests = previous.get('generatedSha256')
+    if not isinstance(expected, list) or not isinstance(digests, dict):
+        raise ValueError(f'No generated file inventory with checksums in {output}; choose a new directory')
+    existing = bundle_paths(output)
+    extra = existing - set(expected)
     if extra:
         raise ValueError(f'Unexpected files in {output}: {", ".join(sorted(extra))}; choose a new directory')
+    for name in sorted(existing - {'check.json'}):
+        file = output / name
+        if file.is_dir() and name not in digests:
+            continue
+        if not file.is_file() or sha256(file) != digests.get(name):
+            raise ValueError(f'Generated file was modified or has no checksum: {file}; preserve it separately before updating')
 
 
 def publish_set(bundle, output, overwrite):
@@ -604,16 +615,18 @@ def render_set(source, output, mapping_path, sequence_path, browser, require_bro
                 report['title'] = heading[1] if heading else source.stem
                 report['entry'] = '../index.html'
                 report['viewerVersions'] = versions
-                report['generatedSha256'] = {
-                    name: sha256(bundle / name) for name in sorted(inventory)
-                    if (bundle / name).is_file()
-                }
+            report['generatedSha256'] = {
+                name: sha256(bundle / name) for name in sorted(inventory)
+                if (bundle / name).is_file()
+            }
             write_json(bundle / 'check.json', {**report, 'generatedPaths': sorted(inventory)})
             if archive:
                 with ZipFile(bundle / report['archive'], 'x', ZIP_DEFLATED) as package:
                     for file in sorted(bundle.rglob('*')):
                         if file.is_file() and file != Path(package.filename):
                             package.write(file, file.relative_to(bundle))
+                report['generatedSha256'][report['archive']] = sha256(bundle / report['archive'])
+                write_json(bundle / 'check.json', {**report, 'generatedPaths': sorted(inventory)})
             if project_layout:
                 inputs = [(source, output / f'{source.stem}.md')]
                 if mapping_path:
@@ -697,6 +710,12 @@ def main():
                     index = directory / entry
                     if index.is_file() and PROJECT_INDEX in index.read_text(encoding='utf-8'):
                         report['entry'] = entry
+                        required = [(directory / name).resolve() for name in report['pages']
+                                    if (directory / name).is_file()]
+                        _, issues = static_check(index, viewer=False, required_links=required)
+                        if issues:
+                            report['indexMissingResources'] = issues
+                            report['status'] = 'failed'
                     else:
                         report['indexMissingResources'] = [entry]
                         report['status'] = 'failed'

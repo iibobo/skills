@@ -38,7 +38,7 @@ def extract_diagrams(markdown):
 def navigation_items(source):
     actors = {}
     messages = []
-    for line in source.splitlines():
+    for line_number, line in enumerate(source.splitlines(), 1):
         line = line.strip()
         if line.startswith('%%'):
             continue
@@ -50,7 +50,19 @@ def navigation_items(source):
             raise ValueError(f'Unsupported participant declaration for source mapping: {line}')
         message = MESSAGE.fullmatch(line)
         if message:
-            messages.append(message.groups())
+            # Mermaid uses semicolons as statement separators and as entity terminators.
+            statements = []
+            start = 0
+            for token in re.finditer(r'#[a-zA-Z][a-zA-Z0-9]*;|#\d+;|;', line):
+                if token[0] == ';':
+                    statements.append(line[start:token.start()].strip())
+                    start = token.end()
+            statements.append(line[start:].strip())
+            for statement in filter(None, statements):
+                item = MESSAGE.fullmatch(statement)
+                if not item:
+                    raise ValueError(f'Line {line_number}: put non-message statements on separate lines for source mapping.')
+                messages.append(item.groups())
     for sender, receiver, _ in messages:
         actors.setdefault(sender, sender)
         actors.setdefault(receiver, receiver)

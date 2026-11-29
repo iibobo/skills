@@ -5,7 +5,12 @@ function linkSequenceSources(svg, index) {
   if (!mapping) return;
   const normalize = value => value.replace(/\s/g, '');
   // Mermaid renders explicit line breaks as separate SVG text fragments.
-  const sourceLabel = value => normalize(value.replace(/<\/?br\s*\/?>/gi, ''));
+  const sourceLabel = value => normalize(value.replace(/<\/?br\s*\/?>/gi, '')
+    .replace(/#(\d+|[a-z][a-z0-9]*);/gi, (_, entity) => {
+      const decoder = document.createElement('textarea');
+      decoder.innerHTML = ( /^\d/.test(entity) ? '&#' : '&') + entity + ';';
+      return decoder.value;
+    }));
   function textNodes(element) {
     const nodes = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);

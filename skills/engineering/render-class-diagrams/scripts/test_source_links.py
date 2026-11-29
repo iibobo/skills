@@ -66,6 +66,27 @@ class SourceLinksTest(unittest.TestCase):
             self.generate()
         self.assertFalse((self.root / 'out.html').exists())
 
+    def test_overwrite_cannot_replace_input_mapping(self):
+        for name in ('symbols.json', 'symbols.html'):
+            with self.subTest(name=name):
+                mapping = self.root / name
+                original = json.dumps(self.data).encode()
+                mapping.write_bytes(original)
+                with self.assertRaisesRegex(ValueError, r'\.html output|differ from the source map'):
+                    renderer.generate(self.source, mapping, source_map=mapping, overwrite=True)
+                self.assertEqual(mapping.read_bytes(), original)
+
+    def test_relationship_endpoints_and_displayed_generic_signatures(self):
+        self.source.write_text(
+            '```mermaid\nclassDiagram\nclass Worker["Order Worker"] {\n'
+            '+call(List~Request~ requests)\n}\nWorker "1" --> "*" Result : produces\n```\n')
+        methods = self.data['Worker']['methods']
+        methods['call(List<Request> requests)'] = methods.pop('call(request)')
+        with self.assertRaisesRegex(ValueError, 'Missing source links: Result'):
+            self.generate()
+        self.data['Result'] = {'className': 'example.Result'}
+        self.assertEqual(self.generate(), 1)
+
     def test_inline_method_requires_the_same_mapping_as_a_block_member(self):
         self.source.write_text('```mermaid\nclassDiagram\n class Worker\n Worker : +call(request) Result\n```\n')
         target = self.data['Worker']['methods'].pop('call(request)')

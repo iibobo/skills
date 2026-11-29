@@ -11,6 +11,8 @@
 
 `--init-source-map` 从同一图源填好 `diagrams`。每项包含原文的 SHA-256 `sourceHash`、按 ID 索引的 `participants`，以及按箭头顺序排列的 `messages`（含 `from`、`to`、`label`）。保留这些字段的原值，图源变化后生成新的模板并核对差异。
 
+同一行用分号分隔的箭头会各自生成消息项。若旧映射将多条箭头合为一项，重新生成模板并将链接填回对应的消息。
+
 - 在 `symbols` 中填写真实的 `className` 与可选 `methods`。方法用 `methodName` 和擦除后的 `parameterTypes` 定位。零参数用 `[]`。重载按调用实参核对，继承方法填写实际声明类。
 - 在参与者或消息的 `links` 中添加 `{text, symbol, method?}`。符号键指向 `symbols`，方法键指向对应的 `methods`，`text` 为连续显示片段。返回、外部事件等无准确目标时填写具体 `reason`。消息中的映射文字按图源填写，自动换行后的各段共享同一跳转目标。
 - 传入 `--source-map` 即校验所有图的哈希与覆盖。也可在 Markdown 加 `<!-- sequence-viewer: {"sourceMap":"symbols.json"} -->` 自动读取相对输入文件的映射。若要用 JVM 核对准确签名，直接运行 `python3 <skill-directory>/scripts/audit_source_map.py classes.json sequences.json --classpath-file cp.txt --report audit.json`。同一 classpath 的映射可合并核对。

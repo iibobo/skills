@@ -258,6 +258,33 @@ class DiagramSetTests(unittest.TestCase):
         self.assertEqual(failed.returncode, 1, failed.stdout)
         self.assertEqual(archive.read_bytes(), contents)
 
+    def test_overwrite_protects_modified_portable_viewer(self):
+        result = self.render('--static-only', '--zip')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        page = self.output / 'class-diagrams.html'
+        edited = page.read_bytes() + b'\n<!-- Keep this edit -->'
+        page.write_bytes(edited)
+        result = self.render('--static-only', '--zip', '--overwrite')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn('Generated file was modified', result.stdout)
+        self.assertEqual(page.read_bytes(), edited)
+
+    def test_project_check_rejects_broken_and_missing_index_links(self):
+        (self.root / '.git').touch()
+        result = subprocess.run([sys.executable, COMMAND, 'render', self.source, '--static-only'],
+                                cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        theme = Path(json.loads(result.stdout)['output'])
+        index = theme.parent / 'index.html'
+        before = index.read_text(encoding='utf-8')
+        self.assertIn('/class-diagrams.html', before)
+        index.write_text(before.replace('/class-diagrams.html', '/missing.html'), encoding='utf-8')
+        result = self.cli('check', theme, '--static-only')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        issues = json.loads(result.stdout)['indexMissingResources']
+        self.assertTrue(any(issue.endswith('/missing.html') for issue in issues))
+        self.assertIn(f'Missing index link: {theme.name}/class-diagrams.html', issues)
+
     def test_overwrite_protects_user_files(self):
         self.assertEqual(self.render('--static-only').returncode, 0)
         notes = self.output / '笔记.md'

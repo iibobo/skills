@@ -3,8 +3,9 @@ function linkDiagramSources(svg) {
   const data = document.getElementById('source-map');
   if (!data) return;
   const locations = JSON.parse(data.textContent);
-  const normalize = value => (value.trim().match(/^[+\-#~]?\s*([\w$]+\s*\([^)]*\))/)?.[1] || value.trim()).replace(/\s/g, '');
-  function link(text, location, owner, label) {
+  const normalize = value => (value.trim().match(/^[+\-#~]?\s*([\w$]+\s*\([^)]*\))/)?.[1] || value.trim())
+    .replace(/\s/g, '').replace(/[<>]/g, '~');
+  function link(text, location, owner, symbol, methodKey) {
     const className = location?.className || owner?.className;
     const symbolic = className && (!location?.methodName || Array.isArray(location.parameterTypes));
     const local = location?.file && Number.isInteger(location.line) && location.line > 0;
@@ -13,9 +14,13 @@ function linkDiagramSources(svg) {
     anchor.setAttribute('class', 'source-link');
     anchor.setAttribute('role', 'link');
     anchor.setAttribute('tabindex', '0');
-    anchor.setAttribute('aria-label', label + '，在 IDEA 中定位源码');
-    if (symbolic) anchor.dataset.ideaTarget = JSON.stringify({className,
-      ...(location.methodName ? {methodName: location.methodName, parameterTypes: location.parameterTypes} : {})});
+    anchor.setAttribute('aria-label', text.textContent.trim() + '，在 IDEA 中定位源码');
+    if (symbolic) {
+      anchor.dataset.sourceSymbol = symbol;
+      if (methodKey !== undefined) anchor.dataset.sourceMethod = methodKey;
+      anchor.dataset.ideaTarget = JSON.stringify({className,
+        ...(location.methodName ? {methodName: location.methodName, parameterTypes: location.parameterTypes} : {})});
+    }
     if (!symbolic && local) {
       const url = new URL(location.file, document.baseURI);
       if (url.protocol === 'file:') anchor.setAttribute('href', 'idea://open?file=' + encodeURIComponent(decodeURIComponent(url.pathname)) + '&line=' + location.line);
@@ -35,12 +40,13 @@ function linkDiagramSources(svg) {
   for (const node of svg.querySelectorAll('g.node')) {
     const name = node.id.match(/(?:^|-)classId-(.+)-\d+$/)?.[1];
     const entry = locations[name]; if (!entry) continue;
-    const title = [...node.querySelectorAll('text')].find(text => text.textContent.trim() === name);
+    const title = node.querySelector('.label-group text');
     if (title) link(title, entry, entry, name);
-    const methods = Object.fromEntries(Object.entries(entry.methods || {}).map(([key, value]) => [normalize(key), value]));
+    const methods = new Map(Object.keys(entry.methods || {}).map(key => [normalize(key), key]));
     for (const text of node.querySelectorAll('.methods-group text')) {
       const signature = normalize(text.textContent);
-      if (methods[signature]) link(text, methods[signature], entry, name + '.' + signature);
+      const key = methods.get(signature);
+      if (key !== undefined) link(text, entry.methods[key], entry, name, key);
     }
   }
 }
