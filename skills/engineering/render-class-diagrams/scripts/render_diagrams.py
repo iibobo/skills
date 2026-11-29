@@ -14,7 +14,7 @@ SKILL_ROOT = Path(__file__).resolve().parents[1]
 ASSETS = SKILL_ROOT / 'assets'
 MERMAID = 'mermaid-12.3.0.min.js'
 SHARED_FILES = (MERMAID, 'mermaid-LICENSE')
-RUNTIME_FILES = ('class-diagram-layout.js', 'class-diagram-source-links.js', 'diagram-navigation.js')
+RUNTIME_FILES = ('class-diagram-layout.js', 'class-diagram-source-links.js', 'diagram-navigation.js', 'source-navigation-hint.js')
 
 
 def extract_diagrams(markdown):
@@ -139,8 +139,8 @@ def generate(source, output, title=None, subtitle='类与接口关系图 · 主�
     content = (ASSETS / 'viewer.html').read_text(encoding='utf-8')
     content = replace_once(r'<title>.*?</title>', '<title>' + html.escape(title) + '</title>', content)
     resource_url = quote(resource_dir.relative_to(output.parent).as_posix(), safe='/')
-    header = f'<div class="header-copy"><h1>{html.escape(title)}</h1><p>{html.escape(subtitle)}</p></div>'
-    content = replace_once(r'<div class="header-copy">.*?</div>', header, content)
+    content = replace_once(r'@@HEADING@@', html.escape(title), content)
+    content = replace_once(r'@@SUBTITLE@@', html.escape(subtitle), content)
     data = json.dumps(diagrams, ensure_ascii=False).replace('<', '\\u003c')
     content = replace_once(r'<script id="diagram-data" type="application/json">.*?</script>',
                            '<script id="diagram-data" type="application/json">' + data + '</script>', content)

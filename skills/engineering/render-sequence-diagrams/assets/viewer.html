@@ -45,7 +45,7 @@ header{position:relative;z-index:2;display:flex;align-items:flex-start;justify-c
 .legend-key .fragment-frame{fill:none;stroke-dasharray:2 2}
 @media(max-width:640px){header{flex-wrap:wrap;gap:6px}.header-copy{flex-basis:100%}}
 </style></head><body>
-<header><div class="header-copy"><h1>@@TITLE@@</h1><p>调用顺序 · 消息交互 · 分支与循环 · Shift + 滚轮缩放</p></div>
+<header><div class="header-copy"><h1>@@TITLE@@</h1><p>调用顺序 · 消息交互 · 分支与循环 · Shift + 滚轮缩放 · 可配合idea插件<code>Diagram Source Navigator</code>进行源码跳转</p></div>
 <details class="diagram-legend" id="diagram-legend">
 <summary>时序图图例</summary>
 <ul class="legend-items">
@@ -68,6 +68,7 @@ header{position:relative;z-index:2;display:flex;align-items:flex-start;justify-c
 <div class="viewport" id="viewport" tabindex="0" aria-label="时序图，可滚动查看"><p id="status" role="status" aria-live="polite">正在加载 Mermaid.js…</p><div class="canvas" id="canvas"></div><div class="fullscreen-zoom" role="group" aria-label="全屏缩放控制"><button data-zoom-target="zoom-out" aria-label="缩小全屏时序图" disabled>−</button><output id="fullscreen-scale">—</output><button data-zoom-target="zoom-in" aria-label="放大全屏时序图" disabled>＋</button><button data-zoom-target="fit" disabled>适应画布</button><button data-display-cycle disabled>屏幕全屏</button></div></div></section></main>
 <script id="source-map" type="application/json">@@SOURCE_MAP@@</script><script id="sequence-links" type="application/json">@@SEQUENCE_LINKS@@</script><script src="@@ASSETS@@/sequence-source-links.js"></script>
 <script src="@@ASSETS@@/sequence-navigation.js"></script>
+<script src="@@ASSETS@@/source-navigation-hint.js"></script>
 <script id="diagram-data" type="application/json">@@DIAGRAMS@@</script><script src="@@MERMAID@@"></script><script>
 'use strict';
 

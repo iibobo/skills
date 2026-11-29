@@ -21,31 +21,7 @@ function linkDiagramSources(svg) {
       if (url.protocol === 'file:') anchor.setAttribute('href', 'idea://open?file=' + encodeURIComponent(decodeURIComponent(url.pathname)) + '&line=' + location.line);
     }
     anchor.addEventListener('click', event => {
-      if (anchor.hasAttribute('href')) return;
-      event.preventDefault();
-      if (document.documentElement.dataset.ideaBridgeReady === 'true') return;
-      let notice = document.getElementById('source-navigation-hint');
-      if (!notice) {
-        notice = document.createElement('div'); notice.id = 'source-navigation-hint'; notice.setAttribute('role', 'status');
-        if (!document.getElementById('source-navigation-hint-style')) {
-          const style = document.createElement('style'); style.id = 'source-navigation-hint-style';
-          style.textContent = `
-            #source-navigation-hint {position:fixed;left:16px;bottom:16px;z-index:99999;
-              background:#f0fff4;color:#12351f;border:2px solid #39ff14;border-radius:6px;
-              padding:10px 14px;font:13px Arial;max-width:85vw;transform-origin:left bottom;
-              animation:source-navigation-breathe 2.4s ease-in-out infinite}
-            @keyframes source-navigation-breathe {
-              0%,100% {transform:scale(1);box-shadow:0 0 5px #39ff1488,0 0 12px #22c55e44}
-              50% {transform:scale(.97);box-shadow:0 0 10px #39ff14cc,0 0 24px #39ff1488,0 0 0 5px #39ff1426}
-            }
-            @media (prefers-reduced-motion:reduce) {#source-navigation-hint {animation:none}}
-          `;
-          document.head.append(style);
-        }
-        document.body.append(notice);
-      }
-      notice.textContent = '请在 IDEA 的 Tools → Open Class Diagram with Source Navigation… 中打开此 HTML，以启用源码导航。';
-      clearTimeout(notice.dismiss); notice.dismiss = setTimeout(() => notice.remove(), 7000);
+      if (!anchor.hasAttribute('href')) event.preventDefault();
     });
     anchor.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') {

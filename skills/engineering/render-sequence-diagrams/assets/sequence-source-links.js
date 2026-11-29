@@ -35,19 +35,7 @@ function linkSequenceSources(svg, index) {
     const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
     title.textContent = 'IDEA：' + label;
     link.append(title, document.createTextNode(visibleText));
-    link.addEventListener('click', event => {
-      event.preventDefault();
-      if (document.documentElement.dataset.ideaBridgeReady === 'true') return;
-      let hint = document.getElementById('source-navigation-hint');
-      if (!hint) {
-        hint = document.createElement('div');
-        hint.id = 'source-navigation-hint';
-        hint.setAttribute('role', 'status');
-        hint.style.cssText = 'position:fixed;bottom:16px;left:16px;padding:12px;background:#f0fff4;border:2px solid #39ff14;border-radius:6px;z-index:9999;max-width:85vw';
-        document.body.append(hint);
-      }
-      hint.textContent = '请用支持时序图的 Diagram Source Navigator 在 IDEA 中打开此 HTML。';
-    });
+    link.addEventListener('click', event => event.preventDefault());
     link.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();

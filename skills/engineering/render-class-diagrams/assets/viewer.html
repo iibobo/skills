@@ -37,7 +37,7 @@ html,body{height:100%;min-height:0}body{height:100dvh;display:flex;flex-directio
 </style>
 </head>
 <body>
-<header><div class="header-copy"><h1>订单处理类图</h1><p>类与接口关系图 · 主要职责与核心方法</p></div><aside id="legend-dock" aria-label="图例面板"><div class="legend collapsible-row is-collapsed" aria-label="关系线图例"><div class="row-content" id="relationship-legend-content" hidden>
+<header><div class="header-copy"><h1>@@HEADING@@</h1><p>@@SUBTITLE@@ · 可配合idea插件<code>Diagram Source Navigator</code>进行源码跳转</p></div><aside id="legend-dock" aria-label="图例面板"><div class="legend collapsible-row is-collapsed" aria-label="关系线图例"><div class="row-content" id="relationship-legend-content" hidden>
 <span><svg viewBox="0 0 52 18" aria-hidden="true"><path d="M1 9H37M37 3L49 9 37 15Z" fill="white" stroke="#333" stroke-width="2.8"/></svg>继承</span>
 <span><svg viewBox="0 0 52 18" aria-hidden="true"><path d="M1 9H37" fill="none" stroke="#333" stroke-width="2.8" stroke-dasharray="4 3"/><path d="M37 3L49 9 37 15Z" fill="white" stroke="#333" stroke-width="2.8"/></svg>实现</span>
 <span><svg viewBox="0 0 52 18" aria-hidden="true"><path d="M1 9H49M42 3L49 9 42 15" fill="none" stroke="#333" stroke-width="2.8" stroke-dasharray="4 3"/></svg>使用 / 调用</span>
@@ -60,6 +60,7 @@ html,body{height:100%;min-height:0}body{height:100dvh;display:flex;flex-directio
 <script id="diagram-data" type="application/json">[{"title": "1. 执行模块", "source": "classDiagram\n    direction TB\n    class Job {\n        \u003c\u003cinterface>>\n        +call(request)\n    }\n    class AbstractWorker {\n        \u003c\u003cabstract>>\n        +call(request)\n    }\n    class Worker {\n        +call(request)\n        +getStatus()\n    }\n    Job \u003c|.. AbstractWorker : 实现\n    AbstractWorker \u003c|-- Worker : 继承\n    note for Worker \"执行订单任务\"\n    style Job fill:#E7F2FF,stroke:#3D78A8,color:#173A58\n    style AbstractWorker fill:#FFF0DD,stroke:#B67526,color:#694011\n    style Worker fill:#DCD0F3,stroke:#8055BA,color:#292735"}, {"title": "2. 缓存模块", "source": "classDiagram\n    direction TB\n    class Store {\n        \u003c\u003cinterface>>\n        +add(data)\n        +get(id)\n        +clear()\n    }\n    class LocalCache {\n        +add(data)\n        +get(id)\n        +clear()\n    }\n    Store \u003c|.. LocalCache : 实现\n    note for LocalCache \"保存本地缓存\"\n    style Store fill:#E7F2FF,stroke:#3D78A8,color:#173A58\n    style LocalCache fill:#DCD0F3,stroke:#8055BA,color:#292735"}]</script>
 <script src="mermaid-12.3.0.min.js"></script>
 <script src="diagram-navigation.js"></script>
+<script src="source-navigation-hint.js"></script>
 <script src="class-diagram-layout.js"></script>
 <script src="class-diagram-source-links.js"></script>
 <script>

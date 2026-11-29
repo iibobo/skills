@@ -13,7 +13,7 @@ SKILL_ROOT = Path(__file__).resolve().parents[1]
 ASSETS = SKILL_ROOT / 'assets'
 MERMAID = 'mermaid-12.3.0.min.js'
 SHARED_FILES = (MERMAID, 'mermaid-LICENSE')
-RUNTIME_FILES = ('diagram-navigation.js', 'flowchart-edges.js')
+RUNTIME_FILES = ('diagram-navigation.js', 'flowchart-edges.js', 'source-navigation-hint.js')
 
 
 # Skip quoted labels (including multiline Markdown strings) and Mermaid comments.

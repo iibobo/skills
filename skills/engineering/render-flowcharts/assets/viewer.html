@@ -12,6 +12,7 @@
 /* The dropdown floats over the canvas so opening it keeps the current zoom. */
 header{position:relative;z-index:2;display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .header-copy{flex:1;min-width:0}
+g.node[data-source-symbol]{cursor:pointer}
 .diagram-legend{position:relative;flex:0 0 206px;max-width:100%;margin-left:auto;font-size:12px;color:var(--muted)}
 .diagram-legend summary{display:flex;align-items:center;justify-content:space-between;gap:20px;min-width:148px;min-height:28px;padding:4px 9px;list-style:none;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:6px}
 .diagram-legend summary::-webkit-details-marker{display:none}
@@ -41,7 +42,7 @@ header{position:relative;z-index:2;display:flex;align-items:flex-start;justify-c
 .legend-key .failure{fill:var(--diagram-failure-fill);stroke:var(--diagram-failure-stroke)}
 @media(max-width:640px){header{flex-wrap:wrap;gap:6px}.header-copy{flex-basis:100%}}
 </style></head><body>
-<header><div class="header-copy"><h1>@@TITLE@@</h1><p>拖动画布 · Shift + 滚轮缩放</p></div>
+<header><div class="header-copy"><h1>@@TITLE@@</h1><p>拖动画布 · Shift + 滚轮缩放 · 可配合idea插件<code>Diagram Source Navigator</code>进行源码跳转</p></div>
 <details class="diagram-legend" id="diagram-legend">
 <summary>流程图图例</summary>
 <ul class="legend-items">
@@ -61,6 +62,7 @@ header{position:relative;z-index:2;display:flex;align-items:flex-start;justify-c
 <div class="viewport" id="viewport" tabindex="0" aria-label="流程图画布" aria-description="放大后可拖动或滚动查看，按住 Shift 滚动鼠标滚轮可缩放"><p id="status" role="status" aria-live="polite">正在加载 Mermaid.js…</p><div class="canvas" id="canvas"></div><div class="fullscreen-zoom" role="group" aria-label="全屏缩放控制"><button data-zoom-target="zoom-out" aria-label="缩小全屏流程图" disabled>−</button><output id="fullscreen-scale">—</output><button data-zoom-target="zoom-in" aria-label="放大全屏流程图" disabled>＋</button><button data-zoom-target="fit" disabled>适应画布</button><button data-display-cycle disabled>屏幕全屏</button></div></div></section></main>
 <script src="@@ASSETS@@/diagram-navigation.js"></script>
 <script src="@@ASSETS@@/flowchart-edges.js"></script>
+<script src="@@ASSETS@@/source-navigation-hint.js"></script>
 <script id="diagram-data" type="application/json">@@DIAGRAMS@@</script>
 <script id="source-map" type="application/json">@@SOURCE_MAP@@</script>
 <script src="@@MERMAID@@"></script>
@@ -160,7 +162,12 @@ function prepareSvg(svg, index) {
     }
     const nodeId = node.id.match(/-flowchart-(.+)-\d+$/)?.[1];
     const symbol = (index + 1) + ':' + nodeId;
-    if (nodeId && Object.hasOwn(sourceMap, symbol)) node.dataset.sourceSymbol = symbol;
+    if (nodeId && Object.hasOwn(sourceMap, symbol)) {
+      node.dataset.sourceSymbol = symbol;
+      node.setAttribute('tabindex', '0');
+      node.setAttribute('role', 'link');
+      node.setAttribute('aria-label', node.textContent.trim() + '，在 IDEA 中定位源码');
+    }
   }
   const direction = diagrams[index].source.match(/^\s*(?:flowchart|graph)\s+(\w+)/)[1];
   straightenFlowchartEdges(svg, direction, diagrams[index].source);
@@ -325,7 +332,7 @@ function endPan() {
 viewport.addEventListener('pointerdown', event => {
   if (!event.isPrimary || event.pointerType !== 'mouse' || event.button !== 0
       || !viewport.hasAttribute('data-pannable')
-      || event.target.closest('.diagram-navigation, .fullscreen-zoom, .navigator-clickable, a, button, input, select, textarea, [contenteditable]')) return;
+      || event.target.closest('.diagram-navigation, .fullscreen-zoom, .navigator-clickable, [data-source-symbol], a, button, input, select, textarea, [contenteditable]')) return;
   const bounds = viewport.getBoundingClientRect();
   if (event.clientX >= bounds.left + viewport.clientWidth
       || event.clientY >= bounds.top + viewport.clientHeight) return;
@@ -351,6 +358,14 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   });
 }
 window.addEventListener('blur', endPan);
+
+canvas.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const node = event.target.closest('g.node[data-source-symbol]');
+  if (!node || document.documentElement.dataset.ideaBridgeReady === 'true') return;
+  event.preventDefault();
+  node.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+});
 
 viewport.addEventListener('wheel', event => {
   if (!event.shiftKey || event.ctrlKey || event.metaKey || !naturalWidth) return;
